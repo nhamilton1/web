@@ -80,7 +80,7 @@ dependencies = [
 [[package]]
 name = "bdk_p521"
 version = "0.1.0"
-source = "git+https://github.com/shrincsnet/bdk-dev?rev=ebc1ea2f#ebc1ea2f757fc214d2db517498c6f7ec1c76f732"
+source = "git+https://github.com/shrincsnet/bdk-dev?rev=88a2202a#88a2202a87c4cce92db474c5c0c4997ada2d4cab"
 dependencies = [
  "p521",
  "sha2",
@@ -89,7 +89,7 @@ dependencies = [
 [[package]]
 name = "bdk_shrincs"
 version = "0.1.0"
-source = "git+https://github.com/shrincsnet/bdk-dev?rev=ebc1ea2f#ebc1ea2f757fc214d2db517498c6f7ec1c76f732"
+source = "git+https://github.com/shrincsnet/bdk-dev?rev=88a2202a#88a2202a87c4cce92db474c5c0c4997ada2d4cab"
 dependencies = [
  "bitcoin_hashes",
 ]
@@ -109,7 +109,7 @@ dependencies = [
 [[package]]
 name = "bdk_wallet"
 version = "4.0.0-alpha.0"
-source = "git+https://github.com/shrincsnet/bdk-dev?rev=ebc1ea2f#ebc1ea2f757fc214d2db517498c6f7ec1c76f732"
+source = "git+https://github.com/shrincsnet/bdk-dev?rev=88a2202a#88a2202a87c4cce92db474c5c0c4997ada2d4cab"
 dependencies = [
  "bdk_chain",
  "bdk_p521",
@@ -466,7 +466,7 @@ checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 [[package]]
 name = "miniscript"
 version = "12.3.8"
-source = "git+https://github.com/shrincsnet/rust-miniscript-dev?rev=969856a#969856abbc16bf2eced784005e75f5ec32d00ceb"
+source = "git+https://github.com/shrincsnet/rust-miniscript-dev?rev=5365f5e#5365f5e14b8cd98ed564e226441faf93ed03565c"
 dependencies = [
  "bech32",
  "bitcoin",

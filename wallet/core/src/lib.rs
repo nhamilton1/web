@@ -1,8 +1,8 @@
 //! WebAssembly core of the SHRINCSnet browser wallet.
 //!
 //! Everything cryptographic and every transaction rule comes from `bdk_wallet` on the
-//! `feat/p2mr` branch of shrincsnet/bdk-dev (P2MR descriptors, sighash, SHRINCS and P-521
-//! signing, the node's spend rules). This crate only adapts it to the browser:
+//! `feat/p2mr` branch of shrincsnet/bdk-dev (P2MR descriptors, sighash, SHRINCS, P-521 and
+//! secp256k1 hybrid signing, the node's spend rules). This crate only adapts it to the browser:
 //!
 //! * the page fetches chain data from the explorer and hands it over with [`WalletCore::apply`];
 //! * a spend is built with [`WalletCore::build`] and signed with [`WalletCore::sign`]. For the
@@ -15,6 +15,7 @@ use std::str::FromStr;
 use std::sync::Arc;
 
 use bdk_wallet::bitcoin::consensus::encode::{deserialize_hex, serialize_hex};
+use bdk_wallet::bitcoin::secp256k1::{self, Keypair, Secp256k1, XOnlyPublicKey};
 use bdk_wallet::bitcoin::{Address, Amount, BlockHash, FeeRate, Network, Psbt, Transaction, Txid};
 use bdk_wallet::chain::{BlockId, CheckPoint, ConfirmationBlockTime, TxUpdate};
 use bdk_wallet::p2mr::{self, MrLeafVersion, p521};
@@ -54,8 +55,45 @@ fn to_js<T: Serialize>(value: &T) -> Result<JsValue> {
 // ---------------------------------------------------------------------------------------------
 // Keys
 
-/// The secrets of a wallet. `kind` is `"pqc"` (leaves `shrincs` and `p521`) or `"hybrid"`
-/// (leaves `hybrid(shrincs,p521)` and `p521`).
+/// The kinds of wallet, by the keys of their two leaves.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    /// `"pqc"`: leaves `shrincs(S)` and `p521(P)`.
+    Pqc,
+    /// `"hybrid"`: leaves `hybrid(S,P)` and `p521(P)`.
+    Hybrid,
+    /// `"pqc_secp256k1"`: leaves `shrincs(S)` and `p521(P,X)`.
+    PqcSecp256k1,
+    /// `"hybrid_secp256k1"`: leaves `hybrid(S,P,X)` and `p521(P,X)`.
+    HybridSecp256k1,
+}
+
+impl Kind {
+    fn parse(kind: &str) -> Result<Self> {
+        Ok(match kind {
+            "pqc" => Kind::Pqc,
+            "hybrid" => Kind::Hybrid,
+            "pqc_secp256k1" => Kind::PqcSecp256k1,
+            "hybrid_secp256k1" => Kind::HybridSecp256k1,
+            other => return Err(err(format!("unknown wallet kind {other}"))),
+        })
+    }
+
+    /// Whether the keys include a secp256k1 key (in the ECC leaf, and in a hybrid PQC leaf).
+    fn has_secp256k1(self) -> bool {
+        matches!(self, Kind::PqcSecp256k1 | Kind::HybridSecp256k1)
+    }
+
+    /// Whether the key of the PQC leaf is a hybrid key, which also needs the ECC keys.
+    fn pqc_is_hybrid(self) -> bool {
+        matches!(self, Kind::Hybrid | Kind::HybridSecp256k1)
+    }
+}
+
+/// The secrets of a wallet. `kind` is `"pqc"` (leaves `shrincs(S)` and `p521(P)`), `"hybrid"`
+/// (leaves `hybrid(S,P)` and `p521(P)`), `"pqc_secp256k1"` (leaves `shrincs(S)` and
+/// `p521(P,X)`) or `"hybrid_secp256k1"` (leaves `hybrid(S,P,X)` and `p521(P,X)`), where `X` is
+/// an x-only secp256k1 key.
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Secrets {
     pub kind: String,
@@ -65,23 +103,30 @@ pub struct Secrets {
     pub structure: String,
     /// 66-byte P-521 secret key, hex.
     pub p521_secret: String,
+    /// 32-byte secp256k1 secret key, hex: only for the `*_secp256k1` kinds. Absent from the
+    /// secrets of the other kinds, so that secrets made before it existed still load.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secp256k1_secret: Option<String>,
 }
 
 struct Keys {
-    hybrid: bool,
+    kind: Kind,
     structure: Structure,
     shrincs_sk: shrincs::SecretKey,
     shrincs_pk: PublicKey,
     p521_sk: p521::SecretKey,
+    secp256k1: Option<Keypair>,
+}
+
+fn secp256k1_keypair(secret: &[u8]) -> Result<Keypair> {
+    let sk =
+        secp256k1::SecretKey::from_slice(secret).map_err(|_| err("bad secp256k1 secret key"))?;
+    Ok(Keypair::from_secret_key(&Secp256k1::signing_only(), &sk))
 }
 
 impl Keys {
     fn from_secrets(s: &Secrets) -> Result<Self> {
-        let hybrid = match s.kind.as_str() {
-            "pqc" => false,
-            "hybrid" => true,
-            other => return Err(err(format!("unknown wallet kind {other}"))),
-        };
+        let kind = Kind::parse(&s.kind)?;
         let seed: [u8; shrincs::scheme::SEED_SIZE] = unhex(&s.shrincs_seed)?
             .try_into()
             .map_err(|_| err("SHRINCS seed must be 48 bytes"))?;
@@ -91,28 +136,68 @@ impl Keys {
         let structure = Structure::from_bytes(structure_bytes).map_err(err)?;
         let (shrincs_sk, shrincs_pk) = shrincs::scheme::keygen(&seed, structure).map_err(err)?;
         let p521_sk = p521::SecretKey::from_slice(&unhex(&s.p521_secret)?).map_err(err)?;
-        Ok(Keys { hybrid, structure, shrincs_sk, shrincs_pk, p521_sk })
+        let secp256k1 = match (kind.has_secp256k1(), &s.secp256k1_secret) {
+            (true, Some(secret)) => Some(secp256k1_keypair(&unhex(secret)?)?),
+            (true, None) => {
+                return Err(err(format!("a {} wallet needs a secp256k1 secret key", s.kind)));
+            }
+            (false, Some(_)) => {
+                return Err(err(format!("a {} wallet has no secp256k1 key", s.kind)));
+            }
+            (false, None) => None,
+        };
+        Ok(Keys { kind, structure, shrincs_sk, shrincs_pk, p521_sk, secp256k1 })
+    }
+
+    fn secp256k1_pk(&self) -> Option<XOnlyPublicKey> {
+        self.secp256k1.map(|k| k.x_only_public_key().0)
     }
 
     fn descriptor(&self) -> String {
         let p521_pk = self.p521_sk.public_key();
-        if self.hybrid {
-            p2mr::hybrid_and_ecc_descriptor(&self.shrincs_pk, &p521_pk)
-        } else {
-            p2mr::pqc_and_ecc_descriptor(&self.shrincs_pk, &p521_pk)
+        match (self.kind, self.secp256k1_pk()) {
+            (Kind::Pqc, _) => p2mr::pqc_and_ecc_descriptor(&self.shrincs_pk, &p521_pk),
+            (Kind::Hybrid, _) => p2mr::hybrid_and_ecc_descriptor(&self.shrincs_pk, &p521_pk),
+            (Kind::PqcSecp256k1, Some(x)) => {
+                p2mr::pqc_and_ecc_secp256k1_descriptor(&self.shrincs_pk, &p521_pk, &x)
+            }
+            (Kind::HybridSecp256k1, Some(x)) => {
+                p2mr::hybrid_secp256k1_and_ecc_descriptor(&self.shrincs_pk, &p521_pk, &x)
+            }
+            (_, None) => unreachable!("checked by from_secrets"),
         }
     }
 }
 
 /// Makes the secrets of a new wallet from fresh randomness supplied by the page
-/// (`crypto.getRandomValues`): 48 bytes for the SHRINCS seed, 66 bytes for the P-521 key.
+/// (`crypto.getRandomValues`): 48 bytes for the SHRINCS seed, 64 bytes or more for the P-521
+/// key and, for the `*_secp256k1` kinds only, 32 bytes for the secp256k1 secret key.
 /// `depth` is the depth of the unbalanced SHRINCS tree, so the key has `depth + 1` stateful
 /// signatures before it falls back to stateless ones.
+///
+/// `secp256k1_seed` is optional so that callers of the four-argument form keep working; it is
+/// required for the `*_secp256k1` kinds and ignored for the others.
 #[wasm_bindgen(js_name = newSecrets)]
-pub fn new_secrets(kind: &str, depth: u8, shrincs_seed: &[u8], p521_seed: &[u8]) -> Result<JsValue> {
+pub fn new_secrets(
+    kind: &str,
+    depth: u8,
+    shrincs_seed: &[u8],
+    p521_seed: &[u8],
+    secp256k1_seed: Option<Vec<u8>>,
+) -> Result<JsValue> {
     if shrincs_seed.len() != shrincs::scheme::SEED_SIZE || p521_seed.len() < 64 {
         return Err(err("not enough randomness"));
     }
+    let secp256k1_secret = if Kind::parse(kind)?.has_secp256k1() {
+        let seed = secp256k1_seed.unwrap_or_default();
+        if seed.len() != 32 {
+            return Err(err(format!("a {kind} wallet needs 32 bytes of secp256k1 randomness")));
+        }
+        secp256k1_keypair(&seed)?;
+        Some(hex(&seed))
+    } else {
+        None
+    };
     let structure = Structure::unbalanced(depth);
     let p521_sk = p521::SecretKey::from_seed(p521_seed);
     let secrets = Secrets {
@@ -120,6 +205,7 @@ pub fn new_secrets(kind: &str, depth: u8, shrincs_seed: &[u8], p521_seed: &[u8])
         shrincs_seed: hex(shrincs_seed),
         structure: hex(&structure.to_bytes()),
         p521_secret: hex(&p521_sk.to_bytes()),
+        secp256k1_secret,
     };
     Keys::from_secrets(&secrets)?; // validate kind and keys
     to_js(&secrets)
@@ -132,6 +218,8 @@ struct KeyInfo {
     address: String,
     shrincs_pubkey: String,
     p521_pubkey: String,
+    /// The x-only secp256k1 key, hex, for the `*_secp256k1` kinds; `null` otherwise.
+    secp256k1_pubkey: Option<String>,
     stateful_capacity: Option<u64>,
 }
 
@@ -261,6 +349,9 @@ struct Built {
 struct SignedSig {
     input: usize,
     key: String,
+    /// The size of the public key as pushed in the leaf script: 49, 115 or 147 bytes in the PQC
+    /// leaf, 66 or 98 bytes in the ECC leaf.
+    key_size: usize,
     size: usize,
     shrincs: Option<String>,
 }
@@ -305,6 +396,7 @@ impl WalletCore {
             address: self.address(),
             shrincs_pubkey: hex(&self.keys.shrincs_pk.to_bytes()),
             p521_pubkey: hex(&self.keys.p521_sk.public_key().to_bytes()),
+            secp256k1_pubkey: self.keys.secp256k1_pk().map(|x| hex(&x.serialize())),
             stateful_capacity: self.keys.structure.leaf_count(),
         })
     }
@@ -493,8 +585,9 @@ impl WalletCore {
                 builder.p2mr_ecc_spend();
             }
             "pqc" => {
+                // The SHRINCS part with its sighash type byte. The P-521 and secp256k1 parts of
+                // a hybrid signature are added by the descriptor's weight estimate itself.
                 let size = size_signer.max_next_signature_size(inputs).map_err(err)?;
-                let size = if self.keys.hybrid { size + p521::SIGNATURE_SIZE } else { size };
                 builder.shrincs_signature_size(size);
             }
             other => return Err(err(format!("unknown leaf {other}"))),
@@ -528,8 +621,11 @@ impl WalletCore {
         let mut psbt = Psbt::from_str(psbt).map_err(err)?;
         let aux: [u8; 32] = aux.try_into().map_err(|_| err("aux must be 32 bytes"))?;
         let mut used = vec![];
+        let secp256k1 = self.keys.secp256k1.as_ref();
         let signed = match leaf {
-            "ecc" => p2mr::sign_p521(&mut psbt, &self.keys.p521_sk, &aux).map_err(err)?,
+            "ecc" => {
+                p2mr::sign_p521(&mut psbt, &self.keys.p521_sk, secp256k1, &aux).map_err(err)?
+            }
             "pqc" => {
                 let store = ReservedCounters {
                     key: self.keys.shrincs_pk,
@@ -537,8 +633,11 @@ impl WalletCore {
                     used: vec![],
                 };
                 let mut signer = ShrincsSigner::new(self.keys.shrincs_sk.clone(), store);
-                let p521 = self.keys.hybrid.then_some(&self.keys.p521_sk);
-                let sigs = p2mr::sign_pqc(&mut psbt, &mut signer, p521).map_err(err)?;
+                // Only a hybrid PQC key needs the ECC keys; a `shrincs()` key is signed alone.
+                let hybrid = self.keys.kind.pqc_is_hybrid();
+                let p521 = hybrid.then_some(&self.keys.p521_sk);
+                let secp256k1 = secp256k1.filter(|_| hybrid);
+                let sigs = p2mr::sign_pqc(&mut psbt, &mut signer, p521, secp256k1).map_err(err)?;
                 if let Some(store) = signer.store() {
                     used = store.used.clone();
                 }
@@ -574,6 +673,7 @@ impl WalletCore {
                 .map(|s| SignedSig {
                     input: s.input_index,
                     key: s.key.to_string().chars().take(24).collect(),
+                    key_size: s.key.to_bytes().len(),
                     size: s.size,
                     shrincs: s.shrincs.map(|k| format!("{k:?}")),
                 })

@@ -54,10 +54,11 @@ const NETWORK = {
   },
   repositories: [
     { repo: 'https://github.com/shrincsnet/bitcoin-dev', branch: '26-12-08-p2mr-shrincs-p521', role: 'node (Bitcoin Core v32.1 + P2MR, SHRINCS, P-521, Tripwire)' },
-    { repo: 'https://github.com/shrincsnet/rust-miniscript-dev', branch: 'p2mr', role: 'mr() descriptors, PSBT fields' },
-    { repo: 'https://github.com/shrincsnet/bdk-dev', branch: 'feat/p2mr', role: 'wallet: SHRINCS and P-521 signers' },
+    { repo: 'https://github.com/shrincsnet/rust-miniscript-dev', branch: 'p2mr', role: 'mr() descriptors (incl. secp256k1 hybrid keys hybrid(S,P,X) and p521(P,X)), PSBT fields' },
+    { repo: 'https://github.com/shrincsnet/bdk-dev', branch: 'feat/p2mr', role: 'wallet: SHRINCS, P-521 and secp256k1 hybrid signers' },
+    { repo: 'https://github.com/shrincsnet/mempool', branch: '26-12-08-p2mr-shrincs-p521', role: 'explorer (mempool v3.3.2 + P2MR)' },
   ],
-  leaf_versions: { '0xc2': 'PQC: SHRINCS (key type 0x01, 49 B), SHRINCS+P-521 hybrid (0x03, 115 B) or SHRINCS+P-521+secp256k1 hybrid (0x07, 147 B); hybrid signatures are chained, weakest first', '0xc4': 'ECC: P-521 Schnorr, 66 B keys, 132/133 B signatures, or P-521+secp256k1 hybrid, 98 B keys, 196/197 B signatures (key_version 0x06); disabled once the Tripwire trips' },
+  leaf_versions: { '0xc2': 'PQC: SHRINCS (key type 0x01, 49 B), SHRINCS+P-521 hybrid (0x03, 115 B) or SHRINCS+P-521+secp256k1 hybrid (0x07, 147 B: 07‖shrincs‖p521‖secp256k1 x-only). Signature: [secp256k1 64 B ‖] [P-521 132 B ‖] SHRINCS ‖ mandatory sighash byte, weakest first, each part signing sighash ‖ the parts before it; key_version = the key type byte. Not affected by the Tripwire', '0xc4': 'ECC: P-521 Schnorr, 66 B keys, 132/133 B signatures (key_version 0x00), or P-521+secp256k1 hybrid, 98 B keys (p521‖secp256k1 x-only), 196/197 B signatures secp256k1(64)‖P-521(132)[‖sighash] with the P-521 part signing sighash ‖ secp256k1 sig (key_version 0x06); both disabled once the Tripwire trips' },
 };
 
 // ---- backends --------------------------------------------------------------------------------
@@ -128,11 +129,15 @@ async function addressTxs(address) {
 
 // ---- wallet ----------------------------------------------------------------------------------
 
+const KINDS = ['pqc', 'hybrid', 'pqc_secp256k1', 'hybrid_secp256k1'];
+const SECP256K1_KINDS = new Set(['pqc_secp256k1', 'hybrid_secp256k1']);
+
 const SECRETS = z.object({
-  kind: z.enum(['pqc', 'hybrid']),
+  kind: z.enum(KINDS),
   shrincs_seed: z.string().regex(/^[0-9a-f]{96}$/),
   structure: z.string().regex(/^[0-9a-f]{4}$/),
   p521_secret: z.string().regex(/^[0-9a-f]{132}$/),
+  secp256k1_secret: z.string().regex(/^[0-9a-f]{64}$/).optional().describe('Only for the *_secp256k1 kinds'),
 }).describe('The wallet secrets object returned by wallet_create or wallet_import_backup, passed back unchanged.');
 
 function openWallet(secrets) {
@@ -171,10 +176,19 @@ async function syncWallet(core) {
   return Number(height);
 }
 
+// What each leaf of each wallet kind signs with.
+const LEAVES = {
+  pqc: { pqc: 'shrincs(S): SHRINCS (key type 0x01, 49 B key)', ecc: 'p521(P): P-521 (66 B key, 132 B signature); invalid after the Tripwire trips' },
+  hybrid: { pqc: 'hybrid(S,P): P-521 ‖ SHRINCS (key type 0x03, 115 B key)', ecc: 'p521(P): P-521 (66 B key, 132 B signature); invalid after the Tripwire trips' },
+  pqc_secp256k1: { pqc: 'shrincs(S): SHRINCS (key type 0x01, 49 B key)', ecc: 'p521(P,X): secp256k1 ‖ P-521 (98 B key, 196 B signature); invalid after the Tripwire trips' },
+  hybrid_secp256k1: { pqc: 'hybrid(S,P,X): secp256k1 ‖ P-521 ‖ SHRINCS (key type 0x07, 147 B key)', ecc: 'p521(P,X): secp256k1 ‖ P-521 (98 B key, 196 B signature); invalid after the Tripwire trips' },
+};
+
 function walletInfo(core, secrets) {
   const k = core.keyInfo();
-  return { kind: secrets.kind, address: k.address, descriptor: k.descriptor, shrincs_pubkey: k.shrincs_pubkey,
-    p521_pubkey: k.p521_pubkey, stateful_capacity: k.stateful_capacity };
+  return { kind: secrets.kind, address: k.address, descriptor: k.descriptor, leaves: LEAVES[secrets.kind],
+    shrincs_pubkey: k.shrincs_pubkey, p521_pubkey: k.p521_pubkey, ...(k.secp256k1_pubkey ? { secp256k1_pubkey: k.secp256k1_pubkey } : {}),
+    stateful_capacity: k.stateful_capacity };
 }
 
 const b64 = (u8) => Buffer.from(u8).toString('base64');
@@ -188,7 +202,7 @@ async function aesKey(passphrase, salt, iterations) {
 function buildServer(clientIp) {
   const server = new McpServer(
     { name: 'shrincsnet', title: 'SHRINCSnet', version: VERSION, websiteUrl: 'https://shrincsnet.com' },
-    { instructions: `SHRINCSnet is a custom Bitcoin signet running a post-quantum soft fork: Pay-to-Merkle-Root (P2MR, witness v2, tb1z… addresses) with SHRINCS (PQC, leaf 0xc2) and P-521 Schnorr (ECC, leaf 0xc4) signatures, and a Tripwire that disables leaf 0xc4. Test coins only; the code is unreviewed.
+    { instructions: `SHRINCSnet is a custom Bitcoin signet running a post-quantum soft fork: Pay-to-Merkle-Root (P2MR, witness v2, tb1z… addresses) with SHRINCS (PQC, leaf 0xc2) and P-521 Schnorr (ECC, leaf 0xc4) signatures, hybrid keys that add P-521 and secp256k1 signatures (0xc2 key types 0x03/0x07, 98-byte 0xc4 keys), and a Tripwire that disables leaf 0xc4. Test coins only; the code is unreviewed.
 Start with network_info. Typical flow: wallet_create → faucet_claim to its address → wait for a block (150 s) → wallet_status → wallet_send.
 SHRINCS signing is stateful: each stateful signature uses a one-time counter that must never be reused. wallet_send signs statelessly (larger, ~5.8 kB) unless you pass shrincs_counter; if you do, track next_shrincs_counter from the result yourself and never pass the same counter twice for one wallet.
 Read the resource shrincsnet://docs/llms-full.txt for the consensus rules and APIs.` },
@@ -340,16 +354,22 @@ Read the resource shrincsnet://docs/llms-full.txt for the consensus rules and AP
   // -- wallet --
   server.registerTool('wallet_create', {
     title: 'Create P2MR wallet',
-    description: `Generate a new P2MR wallet: one SHRINCS key and one P-521 key, giving a single tb1z address with a PQC leaf and an ECC leaf. kind "pqc": PQC leaf pk_mr(shrincs); "hybrid": pk_mr(hybrid(shrincs,p521)) needing both signatures. Returns the secrets: keep them and pass them to the other wallet_* tools. They are not stored on this server. ${TREE_DEPTH + 1} stateful SHRINCS signatures (counters 0–${TREE_DEPTH}), then stateless only.`,
-    inputSchema: { kind: z.enum(['pqc', 'hybrid']).default('pqc') }, annotations: { readOnlyHint: true, openWorldHint: false },
+    description: `Generate a new P2MR wallet: a SHRINCS key S, a P-521 key P and, for the *_secp256k1 kinds, a secp256k1 key X, giving a single tb1z address with a PQC leaf (0xc2) and an ECC leaf (0xc4).
+kind "pqc": leaves pk_mr(shrincs(S)) and pk_mr(p521(P)).
+"hybrid": pk_mr(hybrid(S,P)) (key type 0x03, needs P-521 and SHRINCS signatures) and pk_mr(p521(P)).
+"pqc_secp256k1": pk_mr(shrincs(S)) and pk_mr(p521(P,X)) (98-byte key, needs secp256k1 and P-521 signatures).
+"hybrid_secp256k1": pk_mr(hybrid(S,P,X)) (key type 0x07, 147-byte key, needs secp256k1, P-521 and SHRINCS signatures) and pk_mr(p521(P,X)).
+Returns the secrets: keep them and pass them to the other wallet_* tools. They are not stored on this server. ${TREE_DEPTH + 1} stateful SHRINCS signatures (counters 0–${TREE_DEPTH}), then stateless only.`,
+    inputSchema: { kind: z.enum(KINDS).default('pqc') }, annotations: { readOnlyHint: true, openWorldHint: false },
   }, wrap(async ({ kind }) => {
-    const secrets = wasm.newSecrets(kind, TREE_DEPTH, webcrypto.getRandomValues(new Uint8Array(48)), webcrypto.getRandomValues(new Uint8Array(64)));
+    const secp256k1Seed = SECP256K1_KINDS.has(kind) ? webcrypto.getRandomValues(new Uint8Array(32)) : undefined;
+    const secrets = wasm.newSecrets(kind, TREE_DEPTH, webcrypto.getRandomValues(new Uint8Array(48)), webcrypto.getRandomValues(new Uint8Array(64)), secp256k1Seed);
     const core = openWallet(secrets);
     try { return { secrets, ...walletInfo(core, secrets), next_shrincs_counter: 0, faucet: `https://faucet.shrincsnet.com/?address=${core.address()}` }; } finally { core.free(); }
   }));
 
   server.registerTool('wallet_status', {
-    title: 'Wallet status', description: 'Address, balance, UTXOs and transaction history of a wallet.',
+    title: 'Wallet status', description: 'Address, descriptor, what each leaf signs with (by kind), balance, UTXOs and transaction history of a wallet.',
     inputSchema: { secrets: SECRETS }, annotations: ro,
   }, wrap(async ({ secrets }) => {
     const core = openWallet(secrets);
@@ -362,7 +382,8 @@ Read the resource shrincsnet://docs/llms-full.txt for the consensus rules and AP
   server.registerTool('wallet_send', {
     title: 'Send from wallet',
     description: `Build, sign, verify against the node's spend rules and (by default) broadcast a payment from the wallet.
-leaf "pqc" signs with SHRINCS (hybrid wallets also add P-521); "ecc" signs with P-521 only (small, cheap, not quantum-resistant, invalid after the Tripwire trips).
+leaf "pqc" (0xc2) signs with: SHRINCS alone for kinds "pqc" and "pqc_secp256k1"; P-521 + SHRINCS for "hybrid" (key type 0x03); secp256k1 + P-521 + SHRINCS for "hybrid_secp256k1" (key type 0x07, +196 bytes). Not affected by the Tripwire.
+leaf "ecc" (0xc4) signs with: P-521 only (132-byte signature, 66-byte key) for "pqc" and "hybrid"; secp256k1 + P-521 (196-byte signature, 98-byte key, key_version 0x06) for "pqc_secp256k1" and "hybrid_secp256k1". Small and cheap, not quantum-resistant, and invalid for every kind once the Tripwire trips.
 SHRINCS: without shrincs_counter the signature is stateless (5,777 bytes, always safe). With shrincs_counter = N, inputs use counters N, N+1, … (548–1,563 bytes). Reusing a counter exposes the key: only pass a counter you have never used for this wallet, and continue from next_shrincs_counter in the result.`,
     inputSchema: {
       secrets: SECRETS,
@@ -411,7 +432,7 @@ SHRINCS: without shrincs_counter the signature is stateless (5,777 bytes, always
 
   server.registerTool('wallet_export_backup', {
     title: 'Export web wallet backup',
-    description: 'Encrypt wallet secrets into a backup file (JSON) that https://wallet.shrincsnet.com can restore. A restored wallet signs PQC statelessly.',
+    description: 'Encrypt wallet secrets into a backup file (JSON) that https://wallet.shrincsnet.com can restore. A restored wallet signs PQC statelessly. Backups of the *_secp256k1 kinds include the secp256k1 key and need a web wallet built with secp256k1 hybrid support.',
     inputSchema: { secrets: SECRETS, passphrase: z.string().min(10) }, annotations: { readOnlyHint: true, openWorldHint: false },
   }, wrap(async ({ secrets, passphrase }) => {
     const core = openWallet(secrets);
