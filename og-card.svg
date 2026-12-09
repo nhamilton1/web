@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="1" fill="#2c2a27"/>
+    </pattern>
+  </defs>
+
+  <rect width="1200" height="630" fill="#121110"/>
+  <rect x="760" y="0" width="440" height="630" fill="url(#dots)"/>
+  <rect x="760" y="0" width="1" height="630" fill="#2c2a27"/>
+  <rect width="1200" height="6" fill="#f7931a"/>
+
+  <!-- brand -->
+  <g transform="translate(72,70) scale(0.75)">
+    <path fill="#b028aa" d="m63.033,39.744c-4.274,17.143-21.637,27.576-38.782,23.301-17.138-4.274-27.571-21.638-23.295-38.78,4.272-17.145,21.635-27.579,38.775-23.305,17.144,4.274,27.576,21.64,23.302,38.784z"/>
+    <path fill="#FFF" d="m46.103,27.444c0.637-4.258-2.605-6.547-7.038-8.074l1.438-5.768-3.511-0.875-1.4,5.616c-0.923-0.23-1.871-0.447-2.813-0.662l1.41-5.653-3.509-0.875-1.439,5.766c-0.764-0.174-1.514-0.346-2.242-0.527l0.004-0.018-4.842-1.209-0.934,3.75s2.605,0.597,2.55,0.634c1.422,0.355,1.679,1.296,1.636,2.042l-1.638,6.571c0.098,0.025,0.225,0.061,0.365,0.117-0.117-0.029-0.242-0.061-0.371-0.092l-2.296,9.205c-0.174,0.432-0.615,1.08-1.609,0.834,0.035,0.051-2.552-0.637-2.552-0.637l-1.743,4.019,4.569,1.139c0.85,0.213,1.683,0.436,2.503,0.646l-1.453,5.834,3.507,0.875,1.439-5.772c0.958,0.26,1.888,0.5,2.798,0.726l-1.434,5.745,3.511,0.875,1.453-5.823c5.987,1.133,10.489,0.676,12.384-4.739,1.527-4.36-0.076-6.875-3.226-8.515,2.294-0.529,4.022-2.038,4.483-5.155zm-8.022,11.249c-1.085,4.36-8.426,2.003-10.806,1.412l1.928-7.729c2.38,0.594,10.012,1.77,8.878,6.317zm1.086-11.312c-0.99,3.966-7.1,1.951-9.082,1.457l1.748-7.01c1.982,0.494,8.365,1.416,7.334,5.553z"/>
+  </g>
+  <text x="130" y="105" font-family="Inter" font-weight="600" font-size="28" fill="#e6e2dc">SHRINCSnet</text>
+
+  <!-- title -->
+  <text font-family="Inter" font-weight="700" font-size="58" fill="#e6e2dc" letter-spacing="-1">
+    <tspan x="70" y="262">Bitcoin Post-Quantum</tspan>
+    <tspan x="70" y="332">Signet Test Network</tspan>
+  </text>
+  <text x="72" y="398" font-family="JetBrains Mono" font-weight="600" font-size="25" fill="#f7931a">Post Quantum Script Enabled</text>
+
+  <!-- facts -->
+  <text x="72" y="540" font-family="JetBrains Mono" font-size="20" fill="#9a948b">P2MR · SHRINCS · P-521 · Tripwire</text>
+  <text x="72" y="574" font-family="JetBrains Mono" font-size="20" fill="#e6e2dc">shrincsnet.com</text>
+
+  <!-- Merkle tree: one PQC leaf revealed, path to root highlighted -->
+  <g font-family="JetBrains Mono" text-anchor="middle">
+    <!-- dim edges -->
+    <g stroke="#3a3733" stroke-width="2" fill="none">
+      <path d="M970 186 L1060 262"/>
+      <path d="M1060 290 L1015 372"/>
+      <path d="M1060 290 L1105 372"/>
+      <path d="M880 290 L925 372"/>
+    </g>
+    <!-- revealed path -->
+    <g stroke="#f7931a" stroke-width="3" fill="none" stroke-linecap="round">
+      <path d="M835 372 L880 290"/>
+      <path d="M880 262 L970 186"/>
+    </g>
+
+    <!-- root -->
+    <rect x="900" y="132" width="140" height="54" rx="6" fill="#1a1917" stroke="#f7931a" stroke-width="2"/>
+    <text x="970" y="166" font-size="17" fill="#e6e2dc">OP_2 &lt;root&gt;</text>
+    <text x="970" y="116" font-size="15" fill="#9a948b">tb1z…</text>
+
+    <!-- branches -->
+    <rect x="845" y="262" width="70" height="28" rx="5" fill="#1a1917" stroke="#f7931a" stroke-width="2"/>
+    <text x="880" y="282" font-size="14" fill="#e6e2dc">hash</text>
+    <rect x="1025" y="262" width="70" height="28" rx="5" fill="#121110" stroke="#6b6660" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <text x="1060" y="282" font-size="14" fill="#9a948b">hash</text>
+
+    <!-- leaves -->
+    <rect x="793" y="372" width="84" height="64" rx="6" fill="#1a1917" stroke="#f7931a" stroke-width="2"/>
+    <text x="835" y="400" font-size="17" font-weight="700" fill="#f7931a">0xc2</text>
+    <text x="835" y="423" font-size="13" fill="#e6e2dc">SHRINCS</text>
+
+    <rect x="883" y="372" width="84" height="64" rx="6" fill="#121110" stroke="#6b6660" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <text x="925" y="400" font-size="17" fill="#9a948b">0xc2</text>
+    <text x="925" y="423" font-size="13" fill="#6b6660">hybrid</text>
+
+    <rect x="973" y="372" width="84" height="64" rx="6" fill="#121110" stroke="#3a3733" stroke-width="1.5"/>
+    <text x="1015" y="400" font-size="17" fill="#6b6660">0xc4</text>
+    <text x="1015" y="423" font-size="13" fill="#4d4944">P-521</text>
+
+    <rect x="1063" y="372" width="84" height="64" rx="6" fill="#121110" stroke="#3a3733" stroke-width="1.5"/>
+    <text x="1105" y="400" font-size="17" fill="#6b6660">0xc4</text>
+    <text x="1105" y="423" font-size="13" fill="#4d4944">P-521</text>
+
+    <text x="970" y="492" font-size="15" fill="#9a948b">spend reveals one leaf</text>
+    <text x="970" y="516" font-size="15" fill="#9a948b">+ the path to the root</text>
+  </g>
+</svg>

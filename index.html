@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SHRINCSNET - Bitcoin Post-Quantum Signet Test Network</title>
+<meta name="description" content="Custom Bitcoin signet running the P2MR / SHRINCS / P-521 soft fork prototype. Explorer and REST API, Electrum server, faucet API and seed node for developers.">
+<meta name="theme-color" content="#121110">
+<link rel="icon" type="image/svg+xml" href="/signet-logo.svg">
+<link rel="alternate" type="text/plain" title="llms.txt" href="/llms.txt">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="canonical" href="https://shrincsnet.com/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="SHRINCSNET">
+<meta property="og:url" content="https://shrincsnet.com/">
+<meta property="og:title" content="SHRINCSNET - Bitcoin Post-Quantum Signet Test Network">
+<meta property="og:description" content="Post Quantum Script Enabled. A custom signet running P2MR outputs with SHRINCS and P-521 signatures. Explorer, REST API, Electrum, faucet and seed node.">
+<meta property="og:image" content="https://shrincsnet.com/og-card.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Bitcoin Post-Quantum Signet Test Network: a P2MR script tree with one SHRINCS leaf revealed">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="SHRINCSNET - Bitcoin Post-Quantum Signet Test Network">
+<meta name="twitter:description" content="Post Quantum Script Enabled. P2MR, SHRINCS, P-521 and the Tripwire on a live signet.">
+<meta name="twitter:image" content="https://shrincsnet.com/og-card.png">
+<style>
+  :root {
+    --bg: #121110;
+    --bg-2: #1a1917;
+    --rule: #2c2a27;
+    --text: #e6e2dc;
+    --muted: #9a948b;
+    --accent: #f7931a;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --gap: 16px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-padding-top: 16px; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.65 var(--sans); -webkit-text-size-adjust: 100%; }
+  .wrap { max-width: 880px; margin: 0 auto; padding: 0 24px; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code { font-family: var(--mono); font-size: .86em; background: #211f1c; padding: .1em .38em; border-radius: 4px; white-space: nowrap; }
+  a code { color: inherit; }
+
+  /* header */
+  .top { position: sticky; top: 0; z-index: 10; border-bottom: 1px solid var(--rule);
+    background: rgba(18, 17, 16, .92); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+  .top .wrap { display: flex; align-items: center; justify-content: space-between; height: 56px; }
+  .name { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 600; }
+  .name:hover { text-decoration: none; }
+  .name img { width: 24px; height: 24px; display: block; }
+  .top nav { display: flex; gap: 20px; }
+  .top nav a { color: var(--muted); font-size: .92rem; }
+  .top nav a:hover { color: var(--text); text-decoration: none; }
+
+  /* intro */
+  .intro { padding: 28px 0 36px; border-bottom: 1px solid var(--rule); }
+  h1 { font-size: 2.3rem; line-height: 1.15; margin: 0 0 8px; font-weight: 650; letter-spacing: -.01em; }
+  .intro .sub { margin: 0 0 20px; font: 600 .95rem var(--mono); color: var(--accent); letter-spacing: .02em; }
+  .intro p { margin: 0 0 var(--gap); color: var(--muted); font-size: 1.03rem; }
+  .stat { display: flex; flex-wrap: wrap; gap: 6px 22px; margin-top: 24px; font: .88rem var(--mono); color: var(--muted); }
+  .stat > div { white-space: nowrap; }
+  .stat span { color: var(--text); }
+  .stat .bad { color: #e5664f; }
+
+  /* sections: one rhythm everywhere */
+  section { padding: 40px 0; border-bottom: 1px solid var(--rule); }
+  section > :last-child { margin-bottom: 0; }
+  h2 { font-size: 1.3rem; line-height: 1.3; margin: 0 0 var(--gap); font-weight: 600; }
+  /* share links: sit in the gutter left of each heading, out of the text flow */
+  h2 { position: relative; }
+  .h-link { position: absolute; left: -28px; top: 50%; width: 22px; height: 22px; margin-top: -11px;
+    display: flex; align-items: center; justify-content: center; border-radius: 4px; color: var(--muted);
+    opacity: 0; transition: opacity .12s, color .12s; }
+  .h-link svg { width: 15px; height: 15px; display: block; }
+  section:hover .h-link, .h-link:focus-visible { opacity: 1; }
+  .h-link:hover { color: var(--accent); text-decoration: none; }
+  .h-link.copied { color: var(--accent); opacity: 1; }
+  .h-link .tip { position: absolute; left: 0; bottom: 100%; margin-bottom: 4px;
+    font: 500 .72rem var(--sans); color: var(--text); background: #262421; border: 1px solid var(--rule);
+    border-radius: 4px; padding: 2px 7px; white-space: nowrap; pointer-events: none; }
+  section[id] { scroll-margin-top: 56px; }   /* clear the sticky header */
+  h3 { font-size: 1rem; line-height: 1.3; margin: 32px 0 10px; font-weight: 600; }
+  section p { margin: 0 0 var(--gap); color: var(--muted); }
+  section p strong { color: var(--text); font-weight: 500; }
+
+  /* tables */
+  table { width: 100%; border-collapse: collapse; font-size: .93rem; margin: 0 0 var(--gap); }
+  th, td { text-align: left; line-height: 24px; padding: 11px 20px 11px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  th:last-child, td:last-child { padding-right: 0; }
+  th { font-weight: 600; color: var(--muted); font-size: .8rem; padding-top: 0; }
+  tr:last-child td { border-bottom: 0; padding-bottom: 0; }
+  td { color: var(--text); }
+  td.m { font-family: var(--mono); font-size: .86rem; white-space: nowrap; }
+  td.m { padding-top: 13px; }  /* mono runs ~2px high next to sans; drop it onto the same baseline */
+  td .d, .d { color: var(--muted); }
+  td small { display: block; margin-top: 2px; line-height: 1.5; color: var(--muted); font-size: .85rem; font-family: var(--sans); }
+  td.m small { font-family: var(--mono); font-size: .8rem; }
+  td.m.list { white-space: normal; line-height: 1.75; }  /* long comma lists wrap */
+  code.arch { color: var(--text); margin-left: 4px; }
+  .w-repo { width: 210px; } .w-branch { width: 260px; } .w-svc { width: 130px; } .w-ep { width: 340px; }
+  .w-plat { width: 270px; } .w-std { width: 55%; }
+  .sha { display: block; margin-top: 2px; font: .7rem/1.5 var(--mono); color: var(--muted); word-break: break-all; white-space: normal; }
+
+  /* code blocks */
+  pre { background: var(--bg-2); border: 1px solid var(--rule); border-radius: 6px; padding: 14px 18px; overflow-x: auto;
+        font: .84rem/1.65 var(--mono); color: var(--text); margin: 0 0 var(--gap); }
+  pre .c { color: var(--muted); }
+
+  /* consensus rules: numbers in their own column, text flush with the section */
+  ol.rules { list-style: none; counter-reset: rule; padding: 0; margin: 0 0 var(--gap); }
+  ol.rules li { counter-increment: rule; display: grid; grid-template-columns: 28px 1fr; margin: 0 0 18px; }
+  ol.rules li::before { content: counter(rule) "."; color: var(--muted); font-weight: 600; }
+  ol.rules li > * { grid-column: 2; }
+  ol.rules b { font-weight: 600; }
+  ol.rules p { margin: 2px 0 0; }
+
+  .warn { border-left: 3px solid var(--accent); padding: 2px 0 2px 16px; color: var(--muted); margin-top: 32px !important; }
+
+  footer { padding: 28px 0 48px; color: var(--muted); font-size: .87rem; }
+  footer a { color: var(--muted); text-decoration: underline; text-decoration-color: var(--rule); }
+  footer a:hover { color: var(--text); }
+
+  /* live P2MR list */
+  .live-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 var(--gap); }
+  .live-head h2 { margin: 0; }
+  .live-meta { font: .8rem var(--mono); color: var(--muted); }
+  .live-meta .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #5fb34f; margin-right: 6px; vertical-align: 1px; }
+  .live-meta.stale .dot { background: #e5664f; }
+  .tag { display: inline-block; font: 600 .72rem/1.6 var(--mono); padding: 0 6px; border-radius: 4px; margin: 0 4px 0 0; border: 1px solid var(--rule); color: var(--muted); }
+  .tag.pqc { color: var(--accent); border-color: #5a3b14; }
+  .tag.ecc { color: #8fb4e0; border-color: #2a3b52; }
+  .tag.pend { color: var(--accent); border-color: #5a3b14; }
+  #p2mr-live tr.new td { animation: flash 2s ease-out; }
+  /* block strip: next block, then the latest mined blocks */
+  .chain { display: flex; gap: 12px; margin: 0; overflow-x: auto; scrollbar-width: none; }
+  .chain::-webkit-scrollbar { display: none; }
+  .chain .sep { flex: 0 0 0; border-left: 1px dashed #3a3732; margin: 22px 0 22px; }
+  .blk { flex: 0 0 88px; min-width: 0; }
+  .blk .bh { display: block; height: 16px; margin: 0 0 6px; font: 600 .78rem/16px var(--mono); color: var(--accent); text-align: center; }
+  .blk .bx { position: relative; display: block; height: 88px; padding: 8px 9px; overflow: hidden; color: var(--text);
+    background: var(--bg-2); border: 1px solid var(--rule); border-radius: 6px; transition: border-color .15s; }
+  .blk a.bx:hover { border-color: #4a4640; text-decoration: none; }
+  .blk .fill { position: absolute; left: 0; right: 0; bottom: 0; min-height: 3px;
+    background: linear-gradient(rgba(247,147,26,.22), rgba(247,147,26,.08)); border-top: 1px solid rgba(247,147,26,.55); }
+  .blk .bx > span { position: relative; display: block; font: .7rem/16px var(--mono); color: var(--muted); white-space: nowrap; }
+  .blk .bx > .n { font: 600 .9rem/18px var(--sans); color: var(--text); margin-bottom: 2px; }
+  .blk .pq { position: absolute; top: 9px; right: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+  .blk .ba { display: block; margin-top: 6px; font: .72rem var(--mono); color: var(--muted); text-align: center; white-space: nowrap; }
+  .blk.next .bh { color: var(--muted); }
+  .blk.next .bx { background: transparent; border-style: dashed; border-color: #5a3b14; }
+  .blk.next .fill { background: rgba(247,147,26,.10); border-top-style: dashed; }
+  .blk.next .ba { color: var(--accent); }
+  .blk.in { animation: blkin .6s ease-out; }
+  .blk.in .bx { animation: blkglow 2.4s ease-out; }
+  @keyframes blkin { from { opacity: 0; transform: translateX(-16px); } }
+  @keyframes blkglow { from { border-color: var(--accent); } }
+  @media (prefers-reduced-motion: reduce) { .blk.in, .blk.in .bx { animation: none; } }
+  .chain-key { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 10px 0 26px; font: .72rem var(--mono); color: var(--muted); }
+  .chain-key i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-right: 6px; vertical-align: 1px; }
+  @keyframes flash { from { background: #2a2217; } to { background: transparent; } }
+  .w-tx { width: 200px; } .w-blk { width: 100px; } .w-age { width: 90px; text-align: right !important; }
+  /* small screens: stack table rows, let long code wrap */
+  @media (max-width: 720px) {
+    .h-link { left: -23px; width: 20px; }
+    .top nav { display: none; }
+    h1 { font-size: 1.9rem; }
+    code { white-space: normal; overflow-wrap: anywhere; }
+    table, tbody, tr, td { display: block; width: auto !important; }
+    tr:first-child:has(th) { display: none; }
+    tr { padding: 12px 0; border-bottom: 1px solid var(--rule); }
+    tr:last-child { border-bottom: 0; padding-bottom: 0; }
+    td { border: 0; padding: 0 0 2px; }
+    td.m { white-space: normal; overflow-wrap: anywhere; padding-top: 4px; }
+    colgroup { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="name" href="/"><img src="/signet-logo.svg" alt="">SHRINCSnet</a>
+    <nav>
+      <a href="#repos">Repositories</a>
+      <a href="https://wallet.shrincsnet.com/">Web wallet</a>
+      <a href="#wallet">BDK</a>
+      <a href="#downloads">Downloads</a>
+      <a href="#api">API</a>
+      <a href="#rules">Consensus</a>
+      <a href="#agents">Agents &amp; MCP</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <div class="intro">
+    <div class="chain" id="chain" aria-label="Next block and latest blocks"></div>
+    <div class="chain-key"><span>fill = block weight used</span><span><i></i>contains P2MR transactions</span><span>blocks every ~150 s</span></div>
+    <h1>Bitcoin Post-Quantum Signet Test Network</h1>
+    <p class="sub">Post Quantum Script Enabled</p>
+    <p>A custom signet running a prototype soft fork: Pay-to-Merkle-Root outputs (witness v2) with SHRINCS
+      and P-521 Schnorr signature checks, plus a Tripwire that disables the ECC leaf version once P-521 is broken.
+      Use it to build, broadcast and inspect P2MR transactions against a live chain.</p>
+    <p>The network follows a <a href="https://delvingbitcoin.org/t/design-for-a-bitcoin-cryptography-upgrade/3338">proposal
+      that is still being worked out on Delving Bitcoin</a>, so expect the rules here to change as it does.</p>
+    <p>Test coins only. The consensus code has not been reviewed.</p>
+    <div class="stat"><div>height <span id="tip">–</span></div><div>tripwire <span id="tw">–</span></div><div>peers <span id="peers">–</span></div><div>block interval <span>150 s</span></div><div>p2mr active from <span>1</span></div></div>
+  </div>
+
+  <section id="endpoints">
+    <h2>Endpoints</h2>
+    <table>
+      <colgroup><col class="w-svc"><col class="w-ep"><col></colgroup>
+      <tr><th>Service</th><th>Endpoint</th><th>Notes</th></tr>
+      <tr><td>Explorer</td><td class="m"><a href="https://mempool.shrincsnet.com">https://mempool.shrincsnet.com</a></td><td class="d">mempool, decodes P2MR witnesses and script trees</td></tr>
+      <tr><td>REST API</td><td class="m"><a href="https://mempool.shrincsnet.com/docs/api/rest">https://mempool.shrincsnet.com/api</a></td><td class="d">Esplora-compatible, <a href="#api">examples below</a></td></tr>
+      <tr><td>Electrum</td><td class="m">electrs.shrincsnet.com:50002</td><td class="d">electrs 0.12, TLS, protocol 1.4</td></tr>
+      <tr><td>P2P</td><td class="m">shrincsnet.com:38333</td><td class="d">seed node</td></tr>
+      <tr><td>Faucet</td><td class="m"><a href="https://faucet.shrincsnet.com">https://faucet.shrincsnet.com</a></td><td class="d">web UI and JSON API, proof-of-work gated</td></tr>
+      <tr><td>Web wallet</td><td class="m"><a href="https://wallet.shrincsnet.com">https://wallet.shrincsnet.com</a></td><td class="d">P2MR wallet in the browser, SHRINCS + P-521, keys stay local</td></tr>
+      <tr><td>MCP</td><td class="m"><a href="https://mcp.shrincsnet.com/">https://mcp.shrincsnet.com/mcp</a></td><td class="d">Streamable HTTP, no auth: chain data, node checks, faucet, P2MR wallet</td></tr>
+      <tr><td>LLM docs</td><td class="m"><a href="/llms.txt">/llms.txt</a> · <a href="/llms-full.txt">/llms-full.txt</a></td><td class="d">the whole network in one file, for agents</td></tr>
+    </table>
+  </section>
+
+  <section id="repos">
+    <h2>Repositories</h2>
+    <p>Everything is on <a href="https://github.com/shrincsnet">github.com/shrincsnet</a>. Use these branches; <code>master</code> tracks upstream.</p>
+    <table>
+      <colgroup><col class="w-repo"><col class="w-branch"><col></colgroup>
+      <tr><th>Repository</th><th>Branch</th><th>What it adds</th></tr>
+      <tr><td class="m"><a href="https://github.com/shrincsnet/bitcoin-dev">bitcoin-dev</a></td>
+        <td class="m"><a href="https://github.com/shrincsnet/bitcoin-dev/tree/26-12-08-p2mr-shrincs-p521">26-12-08-p2mr-shrincs-p521</a></td>
+        <td class="d">The node, Bitcoin Core v32.1 plus P2MR consensus and policy, SHRINCS and P-521 verifiers, the Tripwire, <code>-signetblocktime</code></td></tr>
+      <tr><td class="m"><a href="https://github.com/shrincsnet/rust-miniscript-dev">rust-miniscript-dev</a></td>
+        <td class="m"><a href="https://github.com/shrincsnet/rust-miniscript-dev/tree/p2mr">p2mr</a></td>
+        <td class="d"><code>mr()</code> descriptors, <code>0xc2</code> leaves with SHRINCS keys, P2MR fields in PSBT (on miniscript 12.3.8)</td></tr>
+      <tr><td class="m"><a href="https://github.com/shrincsnet/bdk-dev">bdk-dev</a></td>
+        <td class="m"><a href="https://github.com/shrincsnet/bdk-dev/tree/feat/p2mr">feat/p2mr</a></td>
+        <td class="d">Wallet support: receive to and spend from P2MR; <code>bdk_shrincs</code> and <code>bdk_p521</code> signers; a signet example</td></tr>
+    </table>
+  </section>
+
+  <section id="agents">
+    <h2>Agents &amp; MCP</h2>
+    <p>Two ways to give an AI agent this network: an MCP server it can call, and plain-text docs it can read.</p>
+    <table>
+      <colgroup><col class="w-svc"><col class="w-ep"><col></colgroup>
+      <tr><th>Resource</th><th>URL</th><th>Notes</th></tr>
+      <tr><td>MCP server</td><td class="m"><a href="https://mcp.shrincsnet.com/">https://mcp.shrincsnet.com/mcp</a></td><td class="d">Streamable HTTP, no auth</td></tr>
+      <tr><td>llms.txt</td><td class="m"><a href="/llms.txt">https://shrincsnet.com/llms.txt</a></td><td class="d">short index with links</td></tr>
+      <tr><td>llms-full.txt</td><td class="m"><a href="/llms-full.txt">https://shrincsnet.com/llms-full.txt</a></td><td class="d">everything on this page in one Markdown file</td></tr>
+    </table>
+
+    <h3>MCP server</h3>
+    <p>Chain data, node checks, broadcast, the faucet and a P2MR wallet, as tools. Connect it:</p>
+<pre><span class="c"># Claude Code</span>
+claude mcp add --transport http shrincsnet https://mcp.shrincsnet.com/mcp
+
+<span class="c"># Claude (claude.ai, desktop): Settings → Connectors → Add custom connector,</span>
+<span class="c"># URL https://mcp.shrincsnet.com/mcp</span>
+
+<span class="c"># other clients (Cursor, VS Code, …): add a remote HTTP server</span>
+{ "mcpServers": { "shrincsnet": { "type": "http", "url": "https://mcp.shrincsnet.com/mcp" } } }</pre>
+    <table>
+      <colgroup><col class="w-svc"><col></colgroup>
+      <tr><th>Group</th><th>Tools</th></tr>
+      <tr><td>Chain</td><td class="m list">network_info, get_tip, get_block, get_recent_blocks, get_transaction, get_address, get_recent_p2mr_transactions, get_tripwire, get_mempool</td></tr>
+      <tr><td>Node</td><td class="m list">decode_transaction, decode_script, test_transaction, validate_address, broadcast_transaction</td></tr>
+      <tr><td>Faucet</td><td class="m list">faucet_info, faucet_claim</td></tr>
+      <tr><td>Wallet</td><td class="m list">wallet_create, wallet_status, wallet_send, wallet_export_backup, wallet_import_backup</td></tr>
+    </table>
+    <p>Wallet tools are stateless: the agent keeps the secrets from <code>wallet_create</code> and passes them back on
+      each call, and the server stores nothing. <code>faucet_claim</code> solves the proof of work; claims are limited per
+      IP. <code>wallet_send</code> signs SHRINCS statelessly unless it is given a <code>shrincs_counter</code>; an agent that
+      passes one must never pass the same counter twice for a wallet. Try the <code>p2mr_walkthrough</code> prompt.</p>
+
+    <h3>llms.txt</h3>
+    <p>Point an agent at <a href="/llms.txt">/llms.txt</a> to find its way around, or load
+      <a href="/llms-full.txt">/llms-full.txt</a> into context for the consensus rules, APIs, node setup and wallets.
+      The MCP server serves the same document as the resource <code>shrincsnet://docs/llms-full.txt</code>.</p>
+<pre>curl https://shrincsnet.com/llms-full.txt</pre>
+  </section>
+
+  <section id="node">
+    <h2>Run a node</h2>
+    <p>Build the <a href="https://github.com/shrincsnet/bitcoin-dev/tree/26-12-08-p2mr-shrincs-p521"><code>26-12-08-p2mr-shrincs-p521</code></a>
+      branch of <a href="https://github.com/shrincsnet/bitcoin-dev">shrincsnet/bitcoin-dev</a>:</p>
+<pre>git clone -b 26-12-08-p2mr-shrincs-p521 https://github.com/shrincsnet/bitcoin-dev
+cd bitcoin-dev
+cmake -B build
+cmake --build build -j"$(nproc)"</pre>
+    <p><code>bitcoin.conf</code>. The challenge and activation height are consensus-critical and must match on every node:</p>
+<pre>signet=1
+txindex=1
+
+[signet]
+<span class="c"># 1-of-1 block signer</span>
+signetchallenge=512103e315631984f5d5cbe7e95fe0cf05e9807e90a951c63fa4c01935e59286fb612551ae
+signetblocktime=150
+testactivationheight=p2mr@1
+addnode=shrincsnet.com:38333</pre>
+    <p>The node's wallet can pay to a P2MR address but cannot sign for one. To spend from P2MR, use the
+      <a href="#wallet">BDK wallet</a> below, or the test signers in <code>test/functional/test_framework</code>:
+      <a href="https://github.com/shrincsnet/bitcoin-dev/blob/26-12-08-p2mr-shrincs-p521/contrib/p2mr/demo.py"><code>contrib/p2mr/demo.py</code></a> funds a P2MR output and
+      spends it through a SHRINCS leaf, a hybrid leaf and a P-521 leaf:</p>
+<pre>contrib/p2mr/demo.py --cli="build/bin/bitcoin-cli -signet"</pre>
+    <p>New RPC: <code>getp2mrtripwireinfo</code>. <code>getdeploymentinfo</code> lists the <code>p2mr</code> deployment
+      and the <code>P2MR</code> script flag.</p>
+  </section>
+
+  <section id="wallet">
+    <h2>Wallet (BDK)</h2>
+    <p>The <a href="https://github.com/shrincsnet/bdk-dev/tree/feat/p2mr"><code>feat/p2mr</code></a> branch of bdk-dev signs P2MR spends through either
+      leaf version. Its <a href="https://github.com/shrincsnet/bdk-dev/blob/feat/p2mr/examples/p2mr_signet.rs">p2mr_signet example</a> makes a SHRINCS key
+      and a P-521 key, prints a two-leaf <code>mr()</code> address, and spends from it via this network's Electrum server:</p>
+<pre>git clone -b feat/p2mr https://github.com/shrincsnet/bdk-dev
+cd bdk-dev
+export ELECTRUM_URL=ssl://electrs.shrincsnet.com:50002
+
+cargo run --release --example p2mr_signet -- --dir ./p2mr-signet init      <span class="c"># prints a tb1z address</span>
+<span class="c"># fund it from the faucet, then</span>
+cargo run --release --example p2mr_signet -- --dir ./p2mr-signet status
+cargo run --release --example p2mr_signet -- --dir ./p2mr-signet spend --leaf pqc &lt;ADDRESS&gt; &lt;SATS&gt;
+cargo run --release --example p2mr_signet -- --dir ./p2mr-signet spend --leaf ecc &lt;ADDRESS&gt; &lt;SATS&gt;</pre>
+    <p>Descriptors look like <code>mr({pk_mr(shrincs(&lt;96 hex&gt;)),pk_mr(p521(&lt;132 hex&gt;))})</code>. SHRINCS keys are stateful:
+      the directory holds the signing state, so never copy or restore it. These keys can't be derived from an xpub, so a
+      wallet has a single address. Details in the <a href="https://github.com/shrincsnet/bdk-dev/tree/feat/p2mr#readme">README</a>.</p>
+  </section>
+
+<!-- downloads:start -->
+  <section id="downloads">
+    <h2>Downloads</h2>
+    <p>Prebuilt <code>bitcoind</code>, <code>bitcoin-cli</code>, <code>bitcoin-tx</code>, <code>bitcoin-util</code>,
+      <code>bitcoin-wallet</code> and <code>bitcoin</code>, built with the depends system from commit
+      <a href="https://github.com/shrincsnet/bitcoin-dev/commit/1a04e67"><code>1a04e67</code></a>. No GUI.
+      Each archive includes a <code>bitcoin.conf</code> for this network. Not reproducible builds and not signed:
+      check the hash against <a href="/downloads/SHA256SUMS">SHA256SUMS</a>, or build from source.</p>
+    <table class="dl">
+      <colgroup><col class="w-plat"><col></colgroup>
+      <tr><th>Platform</th><th>File</th></tr>
+      <tr><td>Linux <code class="arch">x86_64</code><small>glibc 2.38+: Ubuntu 24.04, Debian 13, Fedora 39 or newer</small></td><td class="m"><a href="/downloads/shrincsnet-bitcoin-1a04e67-x86_64-linux-gnu.tar.gz">shrincsnet-bitcoin-1a04e67-x86_64-linux-gnu.tar.gz</a><small>20.3 MB</small><span class="sha">sha256 e273142057240d1cfbb8eb1b5c882d9c52f7088657ca1e45851adea523fdcee6</span></td></tr>
+      <tr><td>Linux <code class="arch">aarch64</code><small>arm64, glibc 2.38+: Raspberry Pi 4/5 (64-bit OS), Graviton, Ampere</small></td><td class="m"><a href="/downloads/shrincsnet-bitcoin-1a04e67-aarch64-linux-gnu.tar.gz">shrincsnet-bitcoin-1a04e67-aarch64-linux-gnu.tar.gz</a><small>19.3 MB</small><span class="sha">sha256 2ed698689e5b88fd69bfedd0fbf8786753bef5c0ec0656f100050ab2b49a846e</span></td></tr>
+      <tr><td>Windows <code class="arch">x86_64</code><small>Windows 10 or 11, 64-bit</small></td><td class="m"><a href="/downloads/shrincsnet-bitcoin-1a04e67-win64.zip">shrincsnet-bitcoin-1a04e67-win64.zip</a><small>19.5 MB</small><span class="sha">sha256 69ab7cdce4540cc55c88ae0bd3b38d0fa286a4e377895ad7b1dfab349d6f4e11</span></td></tr>
+    </table>
+<pre>sha256sum -c --ignore-missing SHA256SUMS
+tar xzf shrincsnet-bitcoin-1a04e67-x86_64-linux-gnu.tar.gz
+cd shrincsnet-bitcoin-1a04e67-x86_64-linux-gnu
+bin/bitcoind -conf="$PWD/bitcoin.conf" -daemon</pre>
+  </section>
+<!-- downloads:end -->
+
+  <section id="api">
+    <h2>API</h2>
+    <h3>Explorer</h3>
+    <p>The <a href="https://mempool.space/docs/api/rest">mempool REST API</a>. P2MR outputs have
+      <code>scriptpubkey_type: "v2_p2mr"</code>.</p>
+<pre><span class="c"># chain tip</span>
+curl https://mempool.shrincsnet.com/api/blocks/tip/height
+
+<span class="c"># address history and UTXOs</span>
+curl https://mempool.shrincsnet.com/api/address/&lt;tb1z...&gt;/txs
+curl https://mempool.shrincsnet.com/api/address/&lt;tb1z...&gt;/utxo
+
+<span class="c"># broadcast a raw transaction</span>
+curl -X POST --data-binary @tx.hex https://mempool.shrincsnet.com/api/tx
+
+<span class="c"># Tripwire status (relays getp2mrtripwireinfo)</span>
+curl https://mempool.shrincsnet.com/api/v1/p2mr/tripwire</pre>
+
+    <h3>Faucet</h3>
+    <p>Get a challenge, then find a <code>nonce</code> (string, at most 32 characters) such that
+      <code>sha256("&lt;challenge&gt;:&lt;nonce&gt;")</code> has at least <code>bits</code> leading zero bits.
+      <code>sats</code> is optional. Claims are rate-limited per IP.</p>
+<pre>curl https://faucet.shrincsnet.com/api/challenge
+<span class="c"># {"challenge": "...", "bits": 18}</span>
+
+curl -X POST https://faucet.shrincsnet.com/api/claim \
+  -H 'Content-Type: application/json' \
+  -d '{"address": "tb1z...", "sats": 10000000, "challenge": "...", "nonce": "..."}'
+<span class="c"># {"txid": "..."}</span></pre>
+<pre><span class="c"># solve the proof of work</span>
+import hashlib, itertools
+def solve(challenge, bits):
+    for n in itertools.count():
+        h = int.from_bytes(hashlib.sha256(f"{challenge}:{n}".encode()).digest(), "big")
+        if h &gt;&gt; (256 - bits) == 0:
+            return str(n)</pre>
+  </section>
+
+  <section id="rules">
+    <h2>Consensus rules</h2>
+    <p>In addition to the usual signet rules, active from height 1. Specification:
+      <a href="https://github.com/shrincsnet/bitcoin-dev/blob/26-12-08-p2mr-shrincs-p521/doc/p2mr-pqc.md">doc/p2mr-pqc.md</a>.
+      Design: <a href="https://delvingbitcoin.org/t/design-for-a-bitcoin-cryptography-upgrade/3338">Design for a Bitcoin cryptography upgrade</a> (Delving Bitcoin).</p>
+
+    <ol class="rules">
+      <li><b>Output.</b>
+        <p><code>OP_2 &lt;32-byte Merkle root&gt;</code>, bech32m, <code>tb1z...</code>. Leaf and branch hashes are BIP 341's
+          <code>TapLeaf</code> / <code>TapBranch</code>. No internal key, no tweak, no key path.</p></li>
+      <li><b>Spend.</b>
+        <p>Witness: <code>&lt;stack...&gt; &lt;script&gt; &lt;control block&gt; [annex]</code>. Control block is
+          <code>1 + 32m</code> bytes (<code>0 ≤ m ≤ 128</code>); low bit of the first byte must be 1, the other seven are the
+          leaf version. The computed root must equal the witness program.</p></li>
+      <li><b>Leaf <code>0xc2</code>, PQC.</b>
+        <p>Tapscript with typed keys: <code>0x01</code> SHRINCS (49 bytes) or <code>0x03</code> SHRINCS + P-521 hybrid
+          (115 bytes; both signatures must verify). The hash type byte is mandatory. <code>key_version</code> in the sighash is
+          the key type. Stack elements up to 6000 bytes. Other key types are unknown (succeed, non-standard).</p></li>
+      <li><b>Leaf <code>0xc4</code>, ECC.</b>
+        <p>BIP 342 with P-521 in place of secp256k1: 66-byte x-only keys, 132-byte Schnorr signatures (133 with an explicit
+          hash type), BIP 340 adapted to P-521 with SHA-512 tagged hashes. Stack elements up to 520 bytes.</p></li>
+      <li><b>Tripwire.</b>
+        <p>A fixed P2MR output with two <code>&lt;K&gt; OP_CHECKSIG</code> leaves of version <code>0xc4</code>, where <code>K</code> is a P-521 key derived by hashing to the curve, so its private key is unknown. A block that spends it
+          trips the Tripwire; from the next block, any spend through leaf <code>0xc4</code> is invalid.
+          <a href="https://mempool.shrincsnet.com/address/tb1zd8qd9ha9sult899pgpjqd7lqwfnsjkta98djs533e084rcpuhhpqye7xhs">Tripwire address</a>.</p></li>
+      <li><b>Single leaf, undefined leaf versions.</b>
+        <p><code>m = 0</code> (a one-leaf tree) and any leaf version other than <code>0xc2</code>/<code>0xc4</code> are valid
+          without executing the script, i.e. anyone can spend them. Use at least two leaves, and always include a PQC leaf.</p></li>
+    </ol>
+
+    <h3>Standardness</h3>
+    <p>Valid in blocks, rejected by mempool policy:</p>
+    <table>
+      <colgroup><col class="w-std"><col></colgroup>
+      <tr><th>Non-standard</th><th>Why</th></tr>
+      <tr><td>one-leaf trees, unknown leaf versions, unknown key types</td><td class="d">reserved for future soft forks</td></tr>
+      <tr><td><code>OP_SUCCESSx</code>, annex</td><td class="d">same as Taproot</td></tr>
+      <tr><td>stack elements &gt; 133 bytes in a <code>0xc4</code> spend</td><td class="d">large elements are for PQC signatures only</td></tr>
+    </table>
+
+    <p class="warn">The SHRINCS and P-521 verifiers are new, unreviewed code. Don't use keys from any other network.</p>
+  </section>
+
+  <section id="p2mr-live">
+    <div class="live-head">
+      <h2>Recent P2MR transactions</h2>
+      <div class="live-meta" id="live-meta"><span class="dot"></span>connecting…</div>
+    </div>
+    <p>The newest witness v2 transactions on the chain and in the mempool: ones that pay to a P2MR output, spend one
+      through the <span class="tag pqc">PQC</span> leaf (SHRINCS / hybrid) or the <span class="tag ecc">ECC</span> leaf (P-521), or both.
+      Refreshes every 15 seconds.</p>
+    <table>
+      <colgroup><col class="w-tx"><col class="w-blk"><col><col class="w-age"></colgroup>
+      <tr><th>Transaction</th><th>Block</th><th>P2MR</th><th class="w-age">Age</th></tr>
+      <tbody id="live-rows"><tr><td colspan="4" class="d">Loading…</td></tr></tbody>
+    </table>
+  </section>
+
+  <footer>
+    Source: <a href="https://github.com/shrincsnet">github.com/shrincsnet</a> ·
+    explorer: <a href="https://github.com/portlandhodl/mempool/tree/26-12-08-p2mr-shrincs-p521">portlandhodl/mempool</a>.
+  </footer>
+
+</main>
+
+<script>
+  // share links on section headings: click copies https://shrincsnet.com/#section
+  (() => {
+    const icon = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">'
+      + '<path d="M6.8 9.2a3 3 0 0 0 4.3 0l2.1-2.1a3 3 0 0 0-4.3-4.3l-.9.9"/><path d="M9.2 6.8a3 3 0 0 0-4.3 0L2.8 8.9a3 3 0 0 0 4.3 4.3l.9-.9"/></svg>';
+    for (const section of document.querySelectorAll('main section[id]')) {
+      const h = section.querySelector('h2');
+      if (!h) continue;
+      const a = document.createElement('a');
+      a.className = 'h-link';
+      a.href = '#' + section.id;
+      a.setAttribute('aria-label', 'Copy link to ' + h.textContent.trim());
+      a.title = 'Copy link';
+      a.innerHTML = icon;
+      a.addEventListener('click', async (e) => {
+        e.preventDefault();
+        const url = location.origin + location.pathname + '#' + section.id;
+        history.replaceState(null, '', '#' + section.id);
+        try { await navigator.clipboard.writeText(url); } catch { return; }
+        a.classList.add('copied');
+        a.querySelector('.tip')?.remove();
+        a.insertAdjacentHTML('beforeend', '<span class="tip">Copied</span>');
+        clearTimeout(a._t);
+        a._t = setTimeout(() => { a.classList.remove('copied'); a.querySelector('.tip')?.remove(); }, 1400);
+      });
+      h.prepend(a);
+    }
+  })();
+
+  async function refresh() {
+    const tip = document.getElementById('tip'), tw = document.getElementById('tw');
+    try {
+      const r = await fetch('/api/blocks/tip/height');
+      tip.textContent = r.ok ? Number(await r.text()).toLocaleString('en-US') : 'unavailable';
+    } catch (e) { tip.textContent = 'unavailable'; }
+    try {
+      const t = await (await fetch('/api/p2mr/tripwire')).json();
+      tw.textContent = !t.supported ? 'unknown' : t.tripped ? 'tripped' : 'armed';
+      tw.className = t.tripped ? 'bad' : '';
+    } catch (e) { tw.textContent = 'unknown'; }
+    const peers = document.getElementById('peers');
+    try {
+      const n = await (await fetch('/api/network')).json();
+      peers.textContent = Number.isInteger(n.peers) ? n.peers : 'unknown';
+    } catch (e) { peers.textContent = 'unknown'; }
+  }
+  refresh();
+  setInterval(refresh, 30000);
+
+  // live list of recent P2MR (witness v2) transactions, from /api/p2mr/recent (p2mr-feed.service)
+  const EXPLORER = 'https://mempool.shrincsnet.com';
+  const seen = new Set();
+  let feedUpdated = 0;
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  function link(href, text, cls) { const a = el('a', cls, text); a.href = href; return a; }
+  function ago(t) {
+    const s = Math.max(0, Math.floor(Date.now() / 1000 - t));
+    if (s < 60) return s + ' s';
+    if (s < 3600) return Math.floor(s / 60) + ' min';
+    if (s < 86400) return Math.floor(s / 3600) + ' h';
+    return Math.floor(s / 86400) + ' d';
+  }
+  function btc(sats) { return (sats / 1e8).toFixed(8).replace(/\.?0+$/, ''); }
+  function renderMeta() {
+    const meta = document.getElementById('live-meta');
+    if (!feedUpdated) return;
+    const stale = Date.now() / 1000 - feedUpdated > 90;
+    meta.className = 'live-meta' + (stale ? ' stale' : '');
+    meta.replaceChildren(el('span', 'dot'), document.createTextNode((stale ? 'stale · updated ' : 'live · updated ') + ago(feedUpdated) + ' ago'));
+  }
+  async function refreshLive() {
+    const rows = document.getElementById('live-rows');
+    let d;
+    try {
+      const r = await fetch('/api/p2mr/recent', { cache: 'no-store' });
+      if (!r.ok) throw new Error(r.status);
+      d = await r.json();
+    } catch (e) {
+      const meta = document.getElementById('live-meta');
+      meta.className = 'live-meta stale';
+      meta.replaceChildren(el('span', 'dot'), document.createTextNode('feed unavailable'));
+      return;
+    }
+    feedUpdated = d.updated;
+    p2mrByHeight = {};
+    for (const t of d.txs) if (t.height != null) p2mrByHeight[t.height] = (p2mrByHeight[t.height] || 0) + 1;
+    renderChain();
+    renderMeta();
+    const first = seen.size === 0;
+    const out = [];
+    for (const t of d.txs.slice(0, 10)) {   // show the 10 newest
+      const tr = el('tr');
+      if (!first && !seen.has(t.txid)) tr.className = 'new';
+      seen.add(t.txid);
+
+      const c1 = el('td', 'm');
+      c1.append(link(EXPLORER + '/tx/' + t.txid, t.txid.slice(0, 10) + '…' + t.txid.slice(-6)));
+      c1.append(el('small', null, t.vsize.toLocaleString('en-US') + ' vB' + (t.fee != null ? ' · ' + t.fee.toLocaleString('en-US') + ' sat fee' : '')));
+
+      const c2 = el('td', 'm');
+      if (t.height == null) c2.append(el('span', 'tag pend', 'mempool'));
+      else c2.append(link(EXPLORER + '/block/' + t.height, t.height.toLocaleString('en-US')));
+
+      const c3 = el('td');
+      const counts = {};
+      for (const k of t.spends) counts[k] = (counts[k] || 0) + 1;
+      for (const [k, n] of Object.entries(counts)) {
+        const known = k === 'pqc' || k === 'ecc';
+        c3.append(el('span', 'tag ' + (known ? k : ''), (known ? k.toUpperCase() : 'leaf ' + k) + ' spend' + (n > 1 ? ' ×' + n : '')));
+      }
+      if (t.outputs) {
+        c3.append(document.createTextNode((t.spends.length ? ' ' : '') + t.outputs + (t.outputs === 1 ? ' output' : ' outputs') + ' · '));
+        c3.append(el('span', 'm', btc(t.value) + ' sBTC'));
+      }
+
+      const c4 = el('td', 'm w-age d', ago(t.time));
+      tr.append(c1, c2, c3, c4);
+      out.push(tr);
+    }
+    if (!out.length) {
+      const tr = el('tr'), td = el('td', 'd', 'No P2MR transactions yet.');
+      td.colSpan = 4; tr.append(td); out.push(tr);
+    }
+    rows.replaceChildren(...out);
+  }
+  refreshLive();
+  setInterval(refreshLive, 15000);
+
+  // block strip
+  const SHOW = 7, MAX_WEIGHT = 4e6, MAX_VSIZE = 1e6, INTERVAL = 150;
+  let blocks = [], nextBlock = null, p2mrByHeight = {}, shown = new Set(), chainReady = false;
+  const fmt = (n) => Number(n).toLocaleString('en-US');
+  const bytes = (n) => n >= 1e6 ? (n / 1e6).toFixed(2) + ' MB' : n >= 1e3 ? (n / 1e3).toFixed(1) + ' kB' : n + ' B';
+  const vbytes = (n) => n >= 1e6 ? (n / 1e6).toFixed(2) + ' MvB' : n >= 1e3 ? (n / 1e3).toFixed(1) + ' kvB' : Math.round(n) + ' vB';
+  const pct = (x) => x >= 10 ? x.toFixed(0) + '%' : x >= 1 ? x.toFixed(1) + '%' : x > 0 ? (x < .01 ? '<0.01%' : x.toFixed(2) + '%') : '0%';
+  function tile(cls, height, href, lines, fillPct, age, p2mr) {
+    const b = el('div', 'blk ' + cls);
+    b.append(el('span', 'bh', height));
+    const bx = href ? link(href, null, 'bx') : el('div', 'bx');
+    const fill = el('div', 'fill'); fill.style.height = Math.min(100, fillPct) + '%';
+    bx.append(fill);
+    lines.forEach((t, i) => bx.append(el('span', i === 0 ? 'n' : '', t)));
+    if (p2mr) { const d = el('i', 'pq'); d.title = p2mr + ' P2MR transaction' + (p2mr > 1 ? 's' : ''); bx.append(d); }
+    b.append(bx);
+    b.append(el('span', 'ba', age));
+    return b;
+  }
+  function countdown() {
+    if (!blocks.length) return '';
+    const left = blocks[0].timestamp + INTERVAL - Date.now() / 1000;
+    if (left <= 0) return 'any moment';
+    const s = Math.ceil(left);
+    return 'in ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  }
+  function renderChain() {
+    const box = document.getElementById('chain');
+    if (!blocks.length) return;
+    const nb = nextBlock || { nTx: 0, blockVSize: 0, totalFees: 0, medianFee: 0 };
+    const out = [tile('next', 'next', EXPLORER + '/mempool-block/0',
+      [fmt(nb.nTx) + (nb.nTx === 1 ? ' tx' : ' txs'), vbytes(nb.blockVSize || 0), pct(100 * (nb.blockVSize || 0) / MAX_VSIZE) + ' full', '~' + Math.max(1, Math.round(nb.medianFee || 1)) + ' sat/vB'],
+      100 * (nb.blockVSize || 0) / MAX_VSIZE, countdown())];
+    out[0].id = 'next-blk';
+    out.push(el('div', 'sep'));
+    for (const b of blocks.slice(0, SHOW)) {
+      const fee = b.extras && b.extras.avgFeeRate != null && b.tx_count > 1 ? '~' + b.extras.avgFeeRate + ' sat/vB' : 'coinbase';
+      const t = tile(chainReady && !shown.has(b.height) ? 'in' : '', fmt(b.height), EXPLORER + '/block/' + b.id,
+        [fmt(b.tx_count) + (b.tx_count === 1 ? ' tx' : ' txs'), bytes(b.size), pct(100 * b.weight / MAX_WEIGHT) + ' full', fee],
+        100 * b.weight / MAX_WEIGHT, ago(b.timestamp) + ' ago', p2mrByHeight[b.height]);
+      t.title = 'Block ' + fmt(b.height) + ' · ' + fmt(b.weight) + ' WU';
+      out.push(t);
+    }
+    for (const b of blocks) shown.add(b.height);
+    chainReady = true;
+    box.replaceChildren(...out);
+  }
+  async function refreshChain() {
+    try {
+      const [bs, mb] = await Promise.all([
+        fetch('/api/blocks', { cache: 'no-store' }).then((r) => r.ok ? r.json() : Promise.reject(r.status)),
+        fetch('/api/mempool-blocks', { cache: 'no-store' }).then((r) => r.ok ? r.json() : []).catch(() => []),
+      ]);
+      const changed = !blocks.length || bs[0].height !== blocks[0].height;
+      blocks = bs; nextBlock = mb[0] || null;
+      if (changed) document.getElementById('tip').textContent = fmt(bs[0].height);
+      renderChain();
+    } catch (e) { /* keep the last view */ }
+  }
+  refreshChain();
+  setInterval(refreshChain, 10000);
+  setInterval(() => {   // tick the countdown and ages without refetching
+    const n = document.querySelector('#next-blk .ba');
+    if (n) n.textContent = countdown();
+    if (blocks.length) document.querySelectorAll('#chain .blk:not(.next) .ba').forEach((e, i) => { if (blocks[i]) e.textContent = ago(blocks[i].timestamp) + ' ago'; });
+  }, 1000);
+  setInterval(renderMeta, 5000);
+</script>
+</body>
+</html>

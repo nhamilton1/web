@@ -1,0 +1,7 @@
+# never commit secrets
+*.pem
+*.key
+.env*
+.cookie
+*.bak*
+wallets/
