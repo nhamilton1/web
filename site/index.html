@@ -338,19 +338,19 @@ cargo run --release --example p2mr_signet -- --dir ./p2mr-signet spend --leaf ec
     <h2>Downloads</h2>
     <p>Prebuilt <code>bitcoind</code>, <code>bitcoin-cli</code>, <code>bitcoin-tx</code>, <code>bitcoin-util</code>,
       <code>bitcoin-wallet</code> and <code>bitcoin</code>, built with the depends system from commit
-      <a href="https://github.com/shrincsnet/bitcoin-dev/commit/1a04e67"><code>1a04e67</code></a>. No GUI.
+      <a href="https://github.com/shrincsnet/bitcoin-dev/commit/d8b7845"><code>d8b7845</code></a>. No GUI.
       Each archive includes a <code>bitcoin.conf</code> for this network. Not reproducible builds and not signed:
       check the hash against <a href="/downloads/SHA256SUMS">SHA256SUMS</a>, or build from source.</p>
     <table class="dl">
       <colgroup><col class="w-plat"><col></colgroup>
       <tr><th>Platform</th><th>File</th></tr>
-      <tr><td>Linux <code class="arch">x86_64</code><small>glibc 2.38+: Ubuntu 24.04, Debian 13, Fedora 39 or newer</small></td><td class="m"><a href="/downloads/shrincsnet-bitcoin-1a04e67-x86_64-linux-gnu.tar.gz">shrincsnet-bitcoin-1a04e67-x86_64-linux-gnu.tar.gz</a><small>20.3 MB</small><span class="sha">sha256 e273142057240d1cfbb8eb1b5c882d9c52f7088657ca1e45851adea523fdcee6</span></td></tr>
-      <tr><td>Linux <code class="arch">aarch64</code><small>arm64, glibc 2.38+: Raspberry Pi 4/5 (64-bit OS), Graviton, Ampere</small></td><td class="m"><a href="/downloads/shrincsnet-bitcoin-1a04e67-aarch64-linux-gnu.tar.gz">shrincsnet-bitcoin-1a04e67-aarch64-linux-gnu.tar.gz</a><small>19.3 MB</small><span class="sha">sha256 2ed698689e5b88fd69bfedd0fbf8786753bef5c0ec0656f100050ab2b49a846e</span></td></tr>
-      <tr><td>Windows <code class="arch">x86_64</code><small>Windows 10 or 11, 64-bit</small></td><td class="m"><a href="/downloads/shrincsnet-bitcoin-1a04e67-win64.zip">shrincsnet-bitcoin-1a04e67-win64.zip</a><small>19.5 MB</small><span class="sha">sha256 69ab7cdce4540cc55c88ae0bd3b38d0fa286a4e377895ad7b1dfab349d6f4e11</span></td></tr>
+      <tr><td>Linux <code class="arch">x86_64</code><small>glibc 2.38+: Ubuntu 24.04, Debian 13, Fedora 39 or newer</small></td><td class="m"><a href="/downloads/shrincsnet-bitcoin-d8b7845-x86_64-linux-gnu.tar.gz">shrincsnet-bitcoin-d8b7845-x86_64-linux-gnu.tar.gz</a><small>20.3 MB</small><span class="sha">sha256 d90a81d85f269f5879e7ae0eeac5fe1c630d11be2d980ac66035911d850297ac</span></td></tr>
+      <tr><td>Linux <code class="arch">aarch64</code><small>arm64, glibc 2.38+: Raspberry Pi 4/5 (64-bit OS), Graviton, Ampere</small></td><td class="m"><a href="/downloads/shrincsnet-bitcoin-d8b7845-aarch64-linux-gnu.tar.gz">shrincsnet-bitcoin-d8b7845-aarch64-linux-gnu.tar.gz</a><small>19.3 MB</small><span class="sha">sha256 c902a5b473b0c9aa5f7f89b2e674385d77726c411583489b65ef2fef9fa27a3e</span></td></tr>
+      <tr><td>Windows <code class="arch">x86_64</code><small>Windows 10 or 11, 64-bit</small></td><td class="m"><a href="/downloads/shrincsnet-bitcoin-d8b7845-win64.zip">shrincsnet-bitcoin-d8b7845-win64.zip</a><small>19.5 MB</small><span class="sha">sha256 bda019a4a0760aaedd8358f6b50d425a3ed0af9846f556cc18c1f08eece4f047</span></td></tr>
     </table>
 <pre>sha256sum -c --ignore-missing SHA256SUMS
-tar xzf shrincsnet-bitcoin-1a04e67-x86_64-linux-gnu.tar.gz
-cd shrincsnet-bitcoin-1a04e67-x86_64-linux-gnu
+tar xzf shrincsnet-bitcoin-d8b7845-x86_64-linux-gnu.tar.gz
+cd shrincsnet-bitcoin-d8b7845-x86_64-linux-gnu
 bin/bitcoind -conf="$PWD/bitcoin.conf" -daemon</pre>
   </section>
 <!-- downloads:end -->
@@ -408,12 +408,17 @@ def solve(challenge, bits):
           <code>1 + 32m</code> bytes (<code>0 ≤ m ≤ 128</code>); low bit of the first byte must be 1, the other seven are the
           leaf version. The computed root must equal the witness program.</p></li>
       <li><b>Leaf <code>0xc2</code>, PQC.</b>
-        <p>Tapscript with typed keys: <code>0x01</code> SHRINCS (49 bytes) or <code>0x03</code> SHRINCS + P-521 hybrid
-          (115 bytes; both signatures must verify). The hash type byte is mandatory. <code>key_version</code> in the sighash is
+        <p>Tapscript with typed keys (a bitmask: <code>0x01</code> SHRINCS, <code>0x02</code> P-521, <code>0x04</code> secp256k1):
+          <code>0x01</code> SHRINCS (49 bytes), <code>0x03</code> SHRINCS + P-521 hybrid (115 bytes) or <code>0x07</code>
+          SHRINCS + P-521 + secp256k1 hybrid (147 bytes). Every signature of a hybrid must verify: they are concatenated weakest
+          first (secp256k1, P-521, SHRINCS), and each signs the sighash followed by the signatures before it. The hash type byte is mandatory. <code>key_version</code> in the sighash is
           the key type. Stack elements up to 6000 bytes. Other key types are unknown (succeed, non-standard).</p></li>
       <li><b>Leaf <code>0xc4</code>, ECC.</b>
         <p>BIP 342 with P-521 in place of secp256k1: 66-byte x-only keys, 132-byte Schnorr signatures (133 with an explicit
-          hash type), BIP 340 adapted to P-521 with SHA-512 tagged hashes. Stack elements up to 520 bytes.</p></li>
+          hash type), BIP 340 adapted to P-521 with SHA-512 tagged hashes. Or a 98-byte P-521 + secp256k1 hybrid key
+          (P-521 key, then x-only secp256k1 key): a 64-byte BIP 340 signature of the sighash, then a P-521 signature of the
+          sighash and that signature (196 bytes, 197 with a hash type), with <code>key_version</code> <code>0x06</code>.
+          secp256k1 alone is not offered. Stack elements up to 520 bytes.</p></li>
       <li><b>Tripwire.</b>
         <p>A fixed P2MR output with two <code>&lt;K&gt; OP_CHECKSIG</code> leaves of version <code>0xc4</code>, where <code>K</code> is a P-521 key derived by hashing to the curve, so its private key is unknown. A block that spends it
           trips the Tripwire; from the next block, any spend through leaf <code>0xc4</code> is invalid.
@@ -430,7 +435,7 @@ def solve(challenge, bits):
       <tr><th>Non-standard</th><th>Why</th></tr>
       <tr><td>one-leaf trees, unknown leaf versions, unknown key types</td><td class="d">reserved for future soft forks</td></tr>
       <tr><td><code>OP_SUCCESSx</code>, annex</td><td class="d">same as Taproot</td></tr>
-      <tr><td>stack elements &gt; 133 bytes in a <code>0xc4</code> spend</td><td class="d">large elements are for PQC signatures only</td></tr>
+      <tr><td>stack elements &gt; 197 bytes in a <code>0xc4</code> spend</td><td class="d">large elements are for PQC signatures only</td></tr>
     </table>
 
     <p class="warn">The SHRINCS and P-521 verifiers are new, unreviewed code. Don't use keys from any other network.</p>

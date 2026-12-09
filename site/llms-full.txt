@@ -70,10 +70,13 @@ Witness: `<stack...> <script> <control block> [annex]`.
 
 ### Leaf version 0xc2: PQC
 
-Tapscript with typed public keys:
+Tapscript with typed public keys. The type byte is a bitmask: `0x01` SHRINCS, `0x02` P-521, `0x04` secp256k1.
 
 - Key type `0x01`: SHRINCS, 49 bytes (type byte + 48-byte key).
 - Key type `0x03`: SHRINCS + P-521 hybrid, 115 bytes. Both signatures must verify.
+- Key type `0x07`: SHRINCS + P-521 + secp256k1 hybrid, 147 bytes (type byte + 48-byte SHRINCS key + 66-byte P-521 key + 32-byte x-only secp256k1 key). All three signatures must verify.
+
+Hybrid signatures are concatenated weakest first: secp256k1 (64-byte BIP 340), then P-521 (132 bytes), then SHRINCS, then the hash type byte. Each part signs the signature hash followed by every signature part before it, so nobody can replace a weaker signature without the stronger keys.
 
 Other rules:
 
@@ -95,6 +98,8 @@ BIP 342 with P-521 in place of secp256k1:
 - 66-byte x-only keys.
 - 132-byte Schnorr signatures (133 bytes with an explicit hash type).
 - BIP 340 adapted to P-521, with SHA-512 tagged hashes.
+- Or 98-byte P-521 + secp256k1 hybrid keys (66-byte P-521 key, then 32-byte x-only secp256k1 key). The signature is a 64-byte BIP 340 signature of the signature hash, then a P-521 signature of the signature hash and that BIP 340 signature: 196 bytes, or 197 with an explicit hash type. `key_version` in the signature hash is `0x06` (`0x00` for plain P-521 keys).
+- secp256k1 alone is not offered.
 - Stack elements may be up to 520 bytes.
 
 ### Tripwire
@@ -118,7 +123,7 @@ The following are valid in blocks but rejected by mempool policy:
 |---|---|
 | one-leaf trees, unknown leaf versions, unknown key types | reserved for future soft forks |
 | `OP_SUCCESSx`, annex | same as Taproot |
-| stack elements > 133 bytes in a 0xc4 spend | large elements are for PQC signatures only |
+| stack elements > 197 bytes in a 0xc4 spend | large elements are for PQC signatures only |
 
 ## Run a node
 

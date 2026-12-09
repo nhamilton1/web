@@ -1,6 +1,6 @@
 # SHRINCSNET - Bitcoin Post-Quantum Signet Test Network
 
-> A custom Bitcoin signet running a prototype post-quantum soft fork: Pay-to-Merkle-Root outputs (P2MR, witness v2, `tb1z…` addresses) whose script leaves check SHRINCS (stateful hash-based, leaf version 0xc2) or P-521 Schnorr (leaf version 0xc4) signatures, plus a Tripwire that disables the P-521 leaf version once P-521 is shown to be broken. Test coins only; the consensus code is unreviewed. It follows a proposal that is still being worked out ([Delving Bitcoin](https://delvingbitcoin.org/t/design-for-a-bitcoin-cryptography-upgrade/3338)), so expect the rules to change.
+> A custom Bitcoin signet running a prototype post-quantum soft fork: Pay-to-Merkle-Root outputs (P2MR, witness v2, `tb1z…` addresses) whose script leaves check SHRINCS (stateful hash-based, leaf version 0xc2, optionally hybrid with P-521 and secp256k1) or P-521 Schnorr (leaf version 0xc4, optionally hybrid with secp256k1) signatures, plus a Tripwire that disables the P-521 leaf version once P-521 is shown to be broken. Test coins only; the consensus code is unreviewed. It follows a proposal that is still being worked out ([Delving Bitcoin](https://delvingbitcoin.org/t/design-for-a-bitcoin-cryptography-upgrade/3338)), so expect the rules to change.
 
 Key facts:
 

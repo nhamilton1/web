@@ -57,7 +57,7 @@ const NETWORK = {
     { repo: 'https://github.com/shrincsnet/rust-miniscript-dev', branch: 'p2mr', role: 'mr() descriptors, PSBT fields' },
     { repo: 'https://github.com/shrincsnet/bdk-dev', branch: 'feat/p2mr', role: 'wallet: SHRINCS and P-521 signers' },
   ],
-  leaf_versions: { '0xc2': 'PQC: SHRINCS (key type 0x01, 49 B) or SHRINCS+P-521 hybrid (0x03, 115 B)', '0xc4': 'ECC: P-521 Schnorr, 66 B keys, 132/133 B signatures; disabled once the Tripwire trips' },
+  leaf_versions: { '0xc2': 'PQC: SHRINCS (key type 0x01, 49 B), SHRINCS+P-521 hybrid (0x03, 115 B) or SHRINCS+P-521+secp256k1 hybrid (0x07, 147 B); hybrid signatures are chained, weakest first', '0xc4': 'ECC: P-521 Schnorr, 66 B keys, 132/133 B signatures, or P-521+secp256k1 hybrid, 98 B keys, 196/197 B signatures (key_version 0x06); disabled once the Tripwire trips' },
 };
 
 // ---- backends --------------------------------------------------------------------------------
