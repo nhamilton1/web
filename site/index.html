@@ -308,7 +308,7 @@ addnode=shrincsnet.com:38333</pre>
     <p>The node's wallet can pay to a P2MR address but cannot sign for one. To spend from P2MR, use the
       <a href="#wallet">BDK wallet</a> below, or the test signers in <code>test/functional/test_framework</code>:
       <a href="https://github.com/shrincsnet/bitcoin-dev/blob/26-12-08-p2mr-shrincs-p521/contrib/p2mr/demo.py"><code>contrib/p2mr/demo.py</code></a> funds a P2MR output and
-      spends it through a SHRINCS leaf, a hybrid leaf and a P-521 leaf:</p>
+      spends one through each key type: SHRINCS, SHRINCS + P-521, SHRINCS + P-521 + secp256k1, P-521 and P-521 + secp256k1:</p>
 <pre>contrib/p2mr/demo.py --cli="build/bin/bitcoin-cli -signet"</pre>
     <p>New RPC: <code>getp2mrtripwireinfo</code>. <code>getdeploymentinfo</code> lists the <code>p2mr</code> deployment
       and the <code>P2MR</code> script flag.</p>

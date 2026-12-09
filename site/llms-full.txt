@@ -143,7 +143,7 @@ New RPCs and fields:
 - RPC `getp2mrtripwireinfo` reports the Tripwire's status.
 - `getdeploymentinfo` lists the `p2mr` deployment and the P2MR script flag.
 
-The node's wallet can pay to a P2MR address but cannot sign for one. `contrib/p2mr/demo.py` funds a P2MR output and spends it through a SHRINCS leaf, a hybrid leaf and a P-521 leaf, using the test signers in `test/functional/test_framework`:
+The node's wallet can pay to a P2MR address but cannot sign for one. `contrib/p2mr/demo.py` funds a P2MR output and spends one through each key type (SHRINCS, SHRINCS + P-521, SHRINCS + P-521 + secp256k1, P-521, P-521 + secp256k1), using the test signers in `test/functional/test_framework`:
 
 ```
 contrib/p2mr/demo.py --cli="build/bin/bitcoin-cli -signet"
@@ -195,7 +195,7 @@ The directory holds the SHRINCS signing state: never copy or restore it.
 
 Main API on that branch:
 
-- Descriptors: `p2mr::pqc_and_ecc_descriptor`, `p2mr::hybrid_and_ecc_descriptor`.
+- Descriptors: `p2mr::pqc_and_ecc_descriptor`, `p2mr::hybrid_and_ecc_descriptor`, and with secp256k1 hybrid keys `p2mr::pqc_and_ecc_secp256k1_descriptor`, `p2mr::hybrid_secp256k1_and_ecc_descriptor`. In descriptors the new keys are `hybrid(SHRINCS,P521,XONLY)` and `p521(P521,XONLY)`.
 - Fee budgeting: `TxBuilder::p2mr_ecc_spend`, `TxBuilder::shrincs_signature_size`.
 - Signing: `p2mr::sign_p521`, `p2mr::sign_pqc`.
 - Signers: `ShrincsSigner`, with a `StateStore` that must record a counter durably before signing with it.
