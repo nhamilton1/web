@@ -41,13 +41,14 @@ addnode=shrincsnet.com:38333
 
 ## Source repositories
 
-Everything is on https://github.com/shrincsnet. Use these branches; `master` tracks upstream.
+Everything is on https://github.com/shrincsnet (all repositories: https://github.com/orgs/shrincsnet/repositories). Use these branches; `master` tracks upstream, and `base/…` is the upstream release each branch builds on.
 
 | Repository | Branch | What it adds |
 |---|---|---|
 | [bitcoin-dev](https://github.com/shrincsnet/bitcoin-dev/tree/26-12-08-p2mr-shrincs-p521) | `26-12-08-p2mr-shrincs-p521` | The node: Bitcoin Core v32.1 plus P2MR consensus and policy, SHRINCS and P-521 verifiers, the Tripwire, `-signetblocktime` |
 | [rust-miniscript-dev](https://github.com/shrincsnet/rust-miniscript-dev/tree/p2mr) | `p2mr` | `mr()` descriptors, 0xc2 leaves with SHRINCS keys, P2MR fields in PSBT (on miniscript 12.3.8) |
 | [bdk-dev](https://github.com/shrincsnet/bdk-dev/tree/feat/p2mr) | `feat/p2mr` | Wallet support: receive to and spend from P2MR; `bdk_shrincs` and `bdk_p521` signers; a signet example |
+| [mempool](https://github.com/shrincsnet/mempool/tree/26-12-08-p2mr-shrincs-p521) | `26-12-08-p2mr-shrincs-p521` | The explorer: mempool v3.3.2 plus P2MR outputs, spends, script trees, every key type and signature part, the Tripwire API |
 
 Specification: https://github.com/shrincsnet/bitcoin-dev/blob/26-12-08-p2mr-shrincs-p521/doc/p2mr-pqc.md
 Design: https://delvingbitcoin.org/t/design-for-a-bitcoin-cryptography-upgrade/3338

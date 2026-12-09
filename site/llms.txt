@@ -31,8 +31,10 @@ Key facts:
 ## Source
 
 - [shrincsnet/bitcoin-dev, branch 26-12-08-p2mr-shrincs-p521](https://github.com/shrincsnet/bitcoin-dev/tree/26-12-08-p2mr-shrincs-p521): the node (Bitcoin Core v32.1 + P2MR consensus and policy, SHRINCS and P-521 verifiers, Tripwire).
-- [shrincsnet/rust-miniscript-dev, branch p2mr](https://github.com/shrincsnet/rust-miniscript-dev/tree/p2mr): `mr()` descriptors, 0xc2 leaves with SHRINCS keys, P2MR PSBT fields.
-- [shrincsnet/bdk-dev, branch feat/p2mr](https://github.com/shrincsnet/bdk-dev/tree/feat/p2mr): wallet support, SHRINCS and P-521 signers, `p2mr_signet` example.
+- [shrincsnet/rust-miniscript-dev, branch p2mr](https://github.com/shrincsnet/rust-miniscript-dev/tree/p2mr): `mr()` descriptors with SHRINCS, P-521 and secp256k1 hybrid keys, P2MR PSBT fields.
+- [shrincsnet/bdk-dev, branch feat/p2mr](https://github.com/shrincsnet/bdk-dev/tree/feat/p2mr): wallet support, SHRINCS, P-521 and secp256k1 hybrid signers, `p2mr_signet` example.
+- [shrincsnet/mempool, branch 26-12-08-p2mr-shrincs-p521](https://github.com/shrincsnet/mempool/tree/26-12-08-p2mr-shrincs-p521): the explorer (mempool v3.3.2 + P2MR decoding).
+- [All shrincsnet repositories](https://github.com/orgs/shrincsnet/repositories).
 
 ## Optional
 

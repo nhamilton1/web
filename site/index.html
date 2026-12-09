@@ -230,7 +230,8 @@
 
   <section id="repos">
     <h2>Repositories</h2>
-    <p>Everything is on <a href="https://github.com/shrincsnet">github.com/shrincsnet</a>. Use these branches; <code>master</code> tracks upstream.</p>
+    <p>Everything is on <a href="https://github.com/shrincsnet">github.com/shrincsnet</a> (<a href="https://github.com/orgs/shrincsnet/repositories">all repositories</a>). Use these branches;
+      <code>master</code> tracks upstream, and <code>base/…</code> is the upstream release each branch builds on.</p>
     <table>
       <colgroup><col class="w-repo"><col class="w-branch"><col></colgroup>
       <tr><th>Repository</th><th>Branch</th><th>What it adds</th></tr>
@@ -239,10 +240,13 @@
         <td class="d">The node, Bitcoin Core v32.1 plus P2MR consensus and policy, SHRINCS and P-521 verifiers, the Tripwire, <code>-signetblocktime</code></td></tr>
       <tr><td class="m"><a href="https://github.com/shrincsnet/rust-miniscript-dev">rust-miniscript-dev</a></td>
         <td class="m"><a href="https://github.com/shrincsnet/rust-miniscript-dev/tree/p2mr">p2mr</a></td>
-        <td class="d"><code>mr()</code> descriptors, <code>0xc2</code> leaves with SHRINCS keys, P2MR fields in PSBT (on miniscript 12.3.8)</td></tr>
+        <td class="d"><code>mr()</code> descriptors with SHRINCS, P-521 and secp256k1 hybrid keys (<code>hybrid(S,P,X)</code>, <code>p521(P,X)</code>), P2MR fields in PSBT (on miniscript 12.3.8)</td></tr>
       <tr><td class="m"><a href="https://github.com/shrincsnet/bdk-dev">bdk-dev</a></td>
         <td class="m"><a href="https://github.com/shrincsnet/bdk-dev/tree/feat/p2mr">feat/p2mr</a></td>
-        <td class="d">Wallet support: receive to and spend from P2MR; <code>bdk_shrincs</code> and <code>bdk_p521</code> signers; a signet example</td></tr>
+        <td class="d">Wallet support: receive to and spend from P2MR; <code>bdk_shrincs</code> and <code>bdk_p521</code> signers, secp256k1 hybrid signing; a signet example</td></tr>
+      <tr><td class="m"><a href="https://github.com/shrincsnet/mempool">mempool</a></td>
+        <td class="m"><a href="https://github.com/shrincsnet/mempool/tree/26-12-08-p2mr-shrincs-p521">26-12-08-p2mr-shrincs-p521</a></td>
+        <td class="d">The explorer, mempool v3.3.2 plus P2MR: outputs, spends, script trees, every key type and signature part, the Tripwire API</td></tr>
     </table>
   </section>
 
@@ -459,7 +463,8 @@ def solve(challenge, bits):
 
   <footer>
     Source: <a href="https://github.com/shrincsnet">github.com/shrincsnet</a> ·
-    explorer: <a href="https://github.com/portlandhodl/mempool/tree/26-12-08-p2mr-shrincs-p521">portlandhodl/mempool</a>.
+    explorer: <a href="https://github.com/shrincsnet/mempool/tree/26-12-08-p2mr-shrincs-p521">shrincsnet/mempool</a> ·
+    <a href="https://github.com/orgs/shrincsnet/repositories">all repositories</a>.
   </footer>
 
 </main>

@@ -17,12 +17,13 @@ P-521 is broken.
 | Web wallet | https://wallet.shrincsnet.com | [`wallet/`](wallet) |
 | Faucet | https://faucet.shrincsnet.com | [`faucet/`](faucet) |
 | MCP server for agents | https://mcp.shrincsnet.com | [`mcp/`](mcp) |
-| Explorer + REST API | https://mempool.shrincsnet.com | [portlandhodl/mempool](https://github.com/portlandhodl/mempool/tree/26-12-08-p2mr-shrincs-p521) |
+| Explorer + REST API | https://mempool.shrincsnet.com | [shrincsnet/mempool](https://github.com/shrincsnet/mempool/tree/26-12-08-p2mr-shrincs-p521) |
 | Electrum | `ssl://electrs.shrincsnet.com:50002` | upstream [electrs](https://github.com/romanz/electrs) 0.12.1 |
 | Seed node (P2P) | `shrincsnet.com:38333` | [shrincsnet/bitcoin-dev](https://github.com/shrincsnet/bitcoin-dev/tree/26-12-08-p2mr-shrincs-p521) |
 
 Related libraries: [shrincsnet/bdk-dev](https://github.com/shrincsnet/bdk-dev/tree/feat/p2mr)
 and [shrincsnet/rust-miniscript-dev](https://github.com/shrincsnet/rust-miniscript-dev/tree/p2mr).
+All repositories: https://github.com/orgs/shrincsnet/repositories
 
 <table>
   <tr>
