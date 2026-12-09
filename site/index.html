@@ -421,7 +421,8 @@ def solve(challenge, bits):
           secp256k1 alone is not offered. Stack elements up to 520 bytes.</p></li>
       <li><b>Tripwire.</b>
         <p>A fixed P2MR output with two <code>&lt;K&gt; OP_CHECKSIG</code> leaves of version <code>0xc4</code>, where <code>K</code> is a P-521 key derived by hashing to the curve, so its private key is unknown. A block that spends it
-          trips the Tripwire; from the next block, any spend through leaf <code>0xc4</code> is invalid.
+          trips the Tripwire; from the next block, any spend through leaf <code>0xc4</code> is invalid, P-521 + secp256k1 hybrid keys
+          included. Key type <code>0x07</code> (SHRINCS + P-521 + secp256k1) is in leaf <code>0xc2</code> and keeps working.
           <a href="https://mempool.shrincsnet.com/address/tb1zd8qd9ha9sult899pgpjqd7lqwfnsjkta98djs533e084rcpuhhpqye7xhs">Tripwire address</a>.</p></li>
       <li><b>Single leaf, undefined leaf versions.</b>
         <p><code>m = 0</code> (a one-leaf tree) and any leaf version other than <code>0xc2</code>/<code>0xc4</code> are valid

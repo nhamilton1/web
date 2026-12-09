@@ -107,7 +107,8 @@ BIP 342 with P-521 in place of secp256k1:
 A fixed P2MR output with two `<K> OP_CHECKSIG` leaves of version 0xc4. K is a P-521 key derived by hashing to the curve, so nobody knows its private key.
 
 - A block that spends this output trips the Tripwire.
-- From the next block on, any spend through leaf version 0xc4 is invalid.
+- From the next block on, any spend through leaf version 0xc4 is invalid, including spends with 98-byte P-521 + secp256k1 hybrid keys.
+- Leaf version 0xc2 is not affected, including key type 0x07 (SHRINCS + P-521 + secp256k1).
 - Tripwire address: `tb1zd8qd9ha9sult899pgpjqd7lqwfnsjkta98djs533e084rcpuhhpqye7xhs`
 - Status: RPC `getp2mrtripwireinfo`, or `GET https://mempool.shrincsnet.com/api/v1/p2mr/tripwire`.
 
