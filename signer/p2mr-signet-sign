@@ -1,0 +1,31 @@
+#!/bin/bash
+# Cron-driven signet signer/miner: signs and mines one block when the tip is
+# due (>= TARGET seconds old). Run as the 'bitcoin' user from /etc/cron.d.
+set -euo pipefail
+TARGET=150                      # must match signetblocktime
+CLI="/usr/local/bin/bitcoin-cli -conf=/etc/bitcoin/bitcoin.conf -datadir=/var/lib/bitcoind -rpcwallet=signer"
+MINER=/usr/local/share/p2mr/miner
+GRIND="/usr/local/bin/bitcoin-util grind"
+ADDR_FILE=/var/lib/bitcoind/signer-reward-address
+
+exec 9>/var/lib/bitcoind/.signer.lock
+flock -n 9 || exit 0            # another run still going
+
+$CLI getblockchaininfo >/dev/null 2>&1 || { echo "$(date -Is) bitcoind not ready"; exit 0; }
+
+tip_time=$($CLI getblockheader "$($CLI getbestblockhash)" | jq -r .time)
+age=$(( $(date +%s) - tip_time ))
+# cron fires every minute; if a block is due within this minute, wait for it
+if [ $age -lt $TARGET ]; then
+  wait=$(( TARGET - age ))
+  [ $wait -le 60 ] || exit 0
+  sleep "$wait"
+fi
+
+ADDR=$(cat "$ADDR_FILE")
+hex=$($CLI getblocktemplate '{"rules":["signet","segwit"]}' \
+  | $MINER --quiet --cli="$CLI" genpsbt --address="$ADDR" \
+  | $CLI -stdin walletprocesspsbt | jq -r .psbt \
+  | $MINER --quiet --cli="$CLI" solvepsbt --grind-cmd="$GRIND")
+res=$(echo "$hex" | $CLI -stdin submitblock)
+echo "$(date -Is) height=$($CLI getblockcount) submit=${res:-ok}"

@@ -1,0 +1,2 @@
+#!/bin/sh
+exec sudo -u bitcoin /usr/local/bin/bitcoin-cli -conf=/etc/bitcoin/bitcoin.conf -datadir=/var/lib/bitcoind "$@"

@@ -1,0 +1,512 @@
+// SHRINCSnet MCP server: chain data, node checks, broadcast, faucet and a P2MR wallet for the
+// Bitcoin Post-Quantum Signet Test Network, over MCP Streamable HTTP (stateless, JSON responses).
+//
+// Wallet tools run the same WebAssembly core as https://wallet.shrincsnet.com (bdk-dev feat/p2mr).
+// They are stateless: the caller passes the wallet secrets with each call, and nothing is stored or
+// logged here. Test coins only.
+
+import http from 'node:http';
+import { readFileSync } from 'node:fs';
+import { createHash, webcrypto } from 'node:crypto';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import { z } from 'zod';
+import * as wasm from './pkg/wallet_core.js';
+
+const HERE = new URL('.', import.meta.url).pathname;
+const PORT = Number(process.env.PORT ?? 8090);
+const HOST = process.env.HOST ?? '127.0.0.1';
+const API = process.env.API_URL ?? 'http://127.0.0.1:8999/api/v1';
+const FAUCET = process.env.FAUCET_URL ?? 'http://127.0.0.1:8081';
+const RPC_URL = process.env.RPC_URL ?? 'http://127.0.0.1:38332/';
+const RPC_USER = process.env.RPC_USER ?? 'explorer';
+const RPC_PASS = process.env.CREDENTIALS_DIRECTORY
+  ? readFileSync(`${process.env.CREDENTIALS_DIRECTORY}/rpcpass`, 'utf8').trim()
+  : process.env.RPC_PASS ?? '';
+const LLMS_FULL = readFileSync(process.env.LLMS_FULL ?? `${HERE}llms-full.txt`, 'utf8');
+const VERSION = '1.0.0';
+const TREE_DEPTH = 64;
+const BACKUP_FORMAT = 'shrincsnet-wallet-backup';
+
+wasm.initSync({ module: readFileSync(`${HERE}pkg/wallet_core_bg.wasm`) });
+
+const NETWORK = {
+  name: 'SHRINCSnet - Bitcoin Post-Quantum Signet Test Network',
+  chain: 'signet (custom)',
+  signetchallenge: '512103e315631984f5d5cbe7e95fe0cf05e9807e90a951c63fa4c01935e59286fb612551ae',
+  signetblocktime: 150,
+  testactivationheight: 'p2mr@1',
+  magic: '2dae4e98',
+  p2p_port: 38333,
+  address_hrp: 'tb',
+  p2mr_address_prefix: 'tb1z',
+  tripwire_address: 'tb1zd8qd9ha9sult899pgpjqd7lqwfnsjkta98djs533e084rcpuhhpqye7xhs',
+  endpoints: {
+    homepage: 'https://shrincsnet.com',
+    explorer: 'https://mempool.shrincsnet.com',
+    rest_api: 'https://mempool.shrincsnet.com/api',
+    electrum: 'ssl://electrs.shrincsnet.com:50002',
+    p2p_seed: 'shrincsnet.com:38333',
+    faucet: 'https://faucet.shrincsnet.com',
+    web_wallet: 'https://wallet.shrincsnet.com',
+    mcp: 'https://mcp.shrincsnet.com/mcp',
+    llms_txt: 'https://shrincsnet.com/llms.txt',
+  },
+  repositories: [
+    { repo: 'https://github.com/shrincsnet/bitcoin-dev', branch: '26-12-08-p2mr-shrincs-p521', role: 'node (Bitcoin Core v32.1 + P2MR, SHRINCS, P-521, Tripwire)' },
+    { repo: 'https://github.com/shrincsnet/rust-miniscript-dev', branch: 'p2mr', role: 'mr() descriptors, PSBT fields' },
+    { repo: 'https://github.com/shrincsnet/bdk-dev', branch: 'feat/p2mr', role: 'wallet: SHRINCS and P-521 signers' },
+  ],
+  leaf_versions: { '0xc2': 'PQC: SHRINCS (key type 0x01, 49 B) or SHRINCS+P-521 hybrid (0x03, 115 B)', '0xc4': 'ECC: P-521 Schnorr, 66 B keys, 132/133 B signatures; disabled once the Tripwire trips' },
+};
+
+// ---- backends --------------------------------------------------------------------------------
+
+class UserError extends Error {}
+
+async function api(path, opts = {}) {
+  const r = await fetch(API + path, { ...opts, signal: AbortSignal.timeout(20_000) });
+  const body = await r.text();
+  if (!r.ok) throw new UserError(`explorer API ${r.status}: ${body.slice(0, 300) || r.statusText}`);
+  return body;
+}
+const apiJson = async (path) => JSON.parse(await api(path));
+
+const RPC_ALLOWED = new Set(['getblockchaininfo', 'getnetworkinfo', 'getconnectioncount', 'getmempoolinfo',
+  'getp2mrtripwireinfo', 'getdeploymentinfo', 'decoderawtransaction', 'decodescript', 'testmempoolaccept',
+  'getdescriptorinfo', 'validateaddress', 'gettxspendingprevout', 'getrawtransaction']);
+
+async function rpc(method, ...params) {
+  if (!RPC_ALLOWED.has(method)) throw new Error(`RPC ${method} not allowed`);
+  const r = await fetch(RPC_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Basic ' + Buffer.from(`${RPC_USER}:${RPC_PASS}`).toString('base64') },
+    body: JSON.stringify({ jsonrpc: '1.0', id: 'mcp', method, params }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  const j = await r.json().catch(() => ({ error: { message: `HTTP ${r.status}` } }));
+  if (j.error) throw new UserError(`node: ${j.error.message}`);
+  return j.result;
+}
+
+// ---- helpers ---------------------------------------------------------------------------------
+
+const ok = (data) => ({ content: [{ type: 'text', text: typeof data === 'string' ? data : JSON.stringify(data, null, 2) }] });
+const fail = (e) => ({ isError: true, content: [{ type: 'text', text: e instanceof UserError || e?.name === 'ZodError' ? e.message : `Error: ${e?.message ?? e}` }] });
+const wrap = (fn) => async (args, extra) => { try { return ok(await fn(args, extra)); } catch (e) { return fail(e); } };
+
+const TXID = z.string().regex(/^[0-9a-fA-F]{64}$/, 'a 64-character hex txid');
+const HEX = z.string().regex(/^([0-9a-fA-F]{2})+$/, 'hex');
+const ADDRESS = z.string().min(14).max(120).describe('A SHRINCSnet (signet) address: tb1z… (P2MR), tb1p…, tb1q…, etc.');
+
+function summarizeTx(t) {
+  const p2mrOut = t.vout.filter((o) => o.scriptpubkey_type === 'v2_p2mr').length;
+  const spends = new Set();
+  for (const v of t.vin) {
+    if (v.prevout?.scriptpubkey_type !== 'v2_p2mr' || !v.witness?.length) continue;
+    const cb = v.witness[v.witness.length - 1].startsWith('50') && v.witness.length > 2 ? v.witness[v.witness.length - 2] : v.witness[v.witness.length - 1];
+    const ver = parseInt(cb.slice(0, 2), 16) & 0xfe;
+    spends.add(ver === 0xc2 ? 'pqc (0xc2)' : ver === 0xc4 ? 'ecc (0xc4)' : `leaf 0x${ver.toString(16)}`);
+  }
+  return {
+    txid: t.txid, size: t.size, weight: t.weight, vsize: Math.ceil(t.weight / 4), fee: t.fee,
+    status: t.status, inputs: t.vin.length, outputs: t.vout.length,
+    p2mr: { outputs: p2mrOut, spends: [...spends] },
+    explorer: `https://mempool.shrincsnet.com/tx/${t.txid}`,
+  };
+}
+
+async function addressTxs(address) {
+  const all = await apiJson(`/address/${address}/txs`);
+  let page = all.filter((t) => t.status.confirmed);
+  while (page.length >= 25) {
+    page = await apiJson(`/address/${address}/txs/chain/${page[page.length - 1].txid}`);
+    all.push(...page);
+  }
+  return all;
+}
+
+// ---- wallet ----------------------------------------------------------------------------------
+
+const SECRETS = z.object({
+  kind: z.enum(['pqc', 'hybrid']),
+  shrincs_seed: z.string().regex(/^[0-9a-f]{96}$/),
+  structure: z.string().regex(/^[0-9a-f]{4}$/),
+  p521_secret: z.string().regex(/^[0-9a-f]{132}$/),
+}).describe('The wallet secrets object returned by wallet_create or wallet_import_backup, passed back unchanged.');
+
+function openWallet(secrets) {
+  try { return new wasm.WalletCore(secrets); } catch (e) { throw new UserError(`bad wallet secrets: ${e.message}`); }
+}
+
+async function syncWallet(core) {
+  const address = core.address();
+  const [height, hash, txs] = await Promise.all([api('/blocks/tip/height'), api('/blocks/tip/hash'), addressTxs(address)]);
+  const now = Math.floor(Date.now() / 1000);
+  const tip = { height: Number(height), hash: hash.trim() };
+  const data = await Promise.all(txs.map(async (t) => ({
+    hex: (await api(`/tx/${t.txid}/hex`)).trim(),
+    block: t.status.confirmed ? { height: t.status.block_height, hash: t.status.block_hash } : null,
+    block_time: t.status.confirmed ? t.status.block_time : null,
+    seen: now,
+    prevouts: t.vin.filter((v) => v.prevout).map((v) => ({ txid: v.txid, vout: v.vout, value: v.prevout.value, script_hex: v.prevout.scriptpubkey })),
+  })));
+  core.apply({ tip, txs: data });
+  // The explorer indexes new mempool transactions a few seconds late. Ask the node which of the
+  // wallet's coins its mempool already spends, and add those spends (and their change, which may
+  // be spent in turn) so coin selection never builds on a coin that is already spent.
+  const known = new Set(txs.map((t) => t.txid));
+  for (let round = 0; round < 10; round++) {
+    const coins = core.utxos().map((u) => { const [txid, vout] = u.outpoint.split(':'); return { txid, vout: Number(vout) }; });
+    if (!coins.length) break;
+    const spends = await rpc('gettxspendingprevout', coins);
+    const missing = [...new Set(spends.map((x) => x.spendingtxid).filter((id) => id && !known.has(id)))];
+    if (!missing.length) break;
+    for (const id of missing) {
+      known.add(id);
+      data.push({ hex: await rpc('getrawtransaction', id), block: null, block_time: null, seen: now, prevouts: [] });
+    }
+    core.apply({ tip, txs: data });
+  }
+  return Number(height);
+}
+
+function walletInfo(core, secrets) {
+  const k = core.keyInfo();
+  return { kind: secrets.kind, address: k.address, descriptor: k.descriptor, shrincs_pubkey: k.shrincs_pubkey,
+    p521_pubkey: k.p521_pubkey, stateful_capacity: k.stateful_capacity };
+}
+
+const b64 = (u8) => Buffer.from(u8).toString('base64');
+async function aesKey(passphrase, salt, iterations) {
+  const base = await webcrypto.subtle.importKey('raw', new TextEncoder().encode(passphrase), 'PBKDF2', false, ['deriveKey']);
+  return webcrypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+
+// ---- server ----------------------------------------------------------------------------------
+
+function buildServer(clientIp) {
+  const server = new McpServer(
+    { name: 'shrincsnet', title: 'SHRINCSnet', version: VERSION, websiteUrl: 'https://shrincsnet.com' },
+    { instructions: `SHRINCSnet is a custom Bitcoin signet running a post-quantum soft fork: Pay-to-Merkle-Root (P2MR, witness v2, tb1z… addresses) with SHRINCS (PQC, leaf 0xc2) and P-521 Schnorr (ECC, leaf 0xc4) signatures, and a Tripwire that disables leaf 0xc4. Test coins only; the code is unreviewed.
+Start with network_info. Typical flow: wallet_create → faucet_claim to its address → wait for a block (150 s) → wallet_status → wallet_send.
+SHRINCS signing is stateful: each stateful signature uses a one-time counter that must never be reused. wallet_send signs statelessly (larger, ~5.8 kB) unless you pass shrincs_counter; if you do, track next_shrincs_counter from the result yourself and never pass the same counter twice for one wallet.
+Read the resource shrincsnet://docs/llms-full.txt for the consensus rules and APIs.` },
+  );
+
+  const ro = { readOnlyHint: true, openWorldHint: true };
+
+  // -- network --
+  server.registerTool('network_info', {
+    title: 'Network info',
+    description: 'Network parameters, endpoints, repositories and live status (tip height, peers, Tripwire, P2MR deployment).',
+    inputSchema: {}, annotations: ro,
+  }, wrap(async () => {
+    const [chain, net, tw, dep, mem] = await Promise.all([rpc('getblockchaininfo'), rpc('getnetworkinfo'), rpc('getp2mrtripwireinfo').catch((e) => ({ error: e.message })),
+      rpc('getdeploymentinfo').catch(() => null), rpc('getmempoolinfo')]);
+    return { ...NETWORK, status: {
+      height: chain.blocks, best_block: chain.bestblockhash, median_time: chain.mediantime, node_version: net.subversion,
+      peers: net.connections, mempool: { txs: mem.size, vbytes: mem.bytes }, tripwire: tw,
+      p2mr_deployment: dep?.deployments?.p2mr ?? null } };
+  }));
+
+  server.registerTool('get_tip', {
+    title: 'Chain tip', description: 'Current block height and hash.', inputSchema: {}, annotations: ro,
+  }, wrap(async () => ({ height: Number(await api('/blocks/tip/height')), hash: (await api('/blocks/tip/hash')).trim() })));
+
+  server.registerTool('get_block', {
+    title: 'Get block',
+    description: 'A block by height or hash, with a page of its transaction ids.',
+    inputSchema: {
+      height: z.number().int().min(0).optional().describe('Block height'),
+      hash: z.string().regex(/^[0-9a-f]{64}$/).optional().describe('Block hash'),
+      start_index: z.number().int().min(0).default(0).describe('First transaction index (pages of 25)'),
+    }, annotations: ro,
+  }, wrap(async ({ height, hash, start_index }) => {
+    if (hash == null && height == null) throw new UserError('give height or hash');
+    hash ??= (await api(`/block-height/${height}`)).trim();
+    const [b, txids] = await Promise.all([apiJson(`/block/${hash}`), apiJson(`/block/${hash}/txids`)]);
+    return { ...b, txids: txids.slice(start_index, start_index + 25), txids_total: txids.length, explorer: `https://mempool.shrincsnet.com/block/${hash}` };
+  }));
+
+  server.registerTool('get_recent_blocks', {
+    title: 'Recent blocks', description: 'The 10 most recent blocks, or 10 ending at a given height.',
+    inputSchema: { start_height: z.number().int().min(0).optional() }, annotations: ro,
+  }, wrap(async ({ start_height }) => (await apiJson(`/blocks${start_height != null ? '/' + start_height : ''}`))
+    .map((b) => ({ height: b.height, id: b.id, timestamp: b.timestamp, tx_count: b.tx_count, size: b.size, weight: b.weight }))));
+
+  server.registerTool('get_transaction', {
+    title: 'Get transaction',
+    description: 'A transaction by txid: inputs with prevouts and witnesses, outputs, status, plus a summary of its P2MR outputs and which leaf (PQC 0xc2 / ECC 0xc4) each P2MR input spent through.',
+    inputSchema: { txid: TXID, include_hex: z.boolean().default(false), include_witnesses: z.boolean().default(false).describe('Include full witness stacks (SHRINCS signatures are up to ~6 kB)') }, annotations: ro,
+  }, wrap(async ({ txid, include_hex, include_witnesses }) => {
+    const t = await apiJson(`/tx/${txid}`);
+    const out = { summary: summarizeTx(t), vin: t.vin.map((v) => ({ txid: v.txid, vout: v.vout, prevout: v.prevout, sequence: v.sequence,
+      witness: include_witnesses ? v.witness : v.witness?.map((w) => w.length > 200 ? `<${w.length / 2} bytes>` : w) })), vout: t.vout, locktime: t.locktime, version: t.version };
+    if (include_hex) out.hex = (await api(`/tx/${txid}/hex`)).trim();
+    return out;
+  }));
+
+  server.registerTool('get_address', {
+    title: 'Get address',
+    description: 'Balance, UTXOs and recent transactions (newest 25 confirmed plus mempool) of an address.',
+    inputSchema: { address: ADDRESS }, annotations: ro,
+  }, wrap(async ({ address }) => {
+    const [a, utxo, txs] = await Promise.all([apiJson(`/address/${address}`), apiJson(`/address/${address}/utxo`), apiJson(`/address/${address}/txs`)]);
+    const c = a.chain_stats, m = a.mempool_stats;
+    return { address, balance_sats: { confirmed: c.funded_txo_sum - c.spent_txo_sum, mempool_delta: m.funded_txo_sum - m.spent_txo_sum },
+      tx_count: c.tx_count + m.tx_count, utxos: utxo, transactions: txs.map(summarizeTx), explorer: `https://mempool.shrincsnet.com/address/${address}` };
+  }));
+
+  server.registerTool('get_recent_p2mr_transactions', {
+    title: 'Recent P2MR transactions',
+    description: 'The newest transactions that create P2MR outputs or spend them through the PQC or ECC leaf (the list shown on shrincsnet.com).',
+    inputSchema: { limit: z.number().int().min(1).max(50).default(20) }, annotations: ro,
+  }, wrap(async ({ limit }) => {
+    const j = JSON.parse(readFileSync('/run/p2mr-feed/p2mr-recent.json', 'utf8'));
+    return { updated: j.updated, tip: j.tip, txs: j.txs.slice(0, limit) };
+  }));
+
+  server.registerTool('get_tripwire', {
+    title: 'Tripwire status', description: 'Whether the Tripwire has tripped (after which spends through leaf 0xc4 / P-521 are invalid).',
+    inputSchema: {}, annotations: ro,
+  }, wrap(async () => ({ address: NETWORK.tripwire_address, ...(await rpc('getp2mrtripwireinfo')) })));
+
+  server.registerTool('get_mempool', {
+    title: 'Mempool', description: 'Mempool size and recommended fee rates (sat/vB).', inputSchema: {}, annotations: ro,
+  }, wrap(async () => {
+    const [m, fees] = await Promise.all([apiJson('/mempool'), apiJson('/fees/recommended')]);
+    return { count: m.count, vsize: m.vsize, total_fee: m.total_fee, recommended_fees_sat_vb: fees };
+  }));
+
+  // -- node checks --
+  server.registerTool('decode_transaction', {
+    title: 'Decode transaction', description: 'Decode a raw transaction with the SHRINCSnet node (decoderawtransaction).',
+    inputSchema: { hex: HEX }, annotations: { readOnlyHint: true },
+  }, wrap(async ({ hex }) => rpc('decoderawtransaction', hex)));
+
+  server.registerTool('decode_script', {
+    title: 'Decode script', description: 'Decode a hex script with the node (decodescript).', inputSchema: { hex: HEX }, annotations: { readOnlyHint: true },
+  }, wrap(async ({ hex }) => rpc('decodescript', hex)));
+
+  server.registerTool('test_transaction', {
+    title: 'Test transaction',
+    description: 'Check whether raw transactions would be accepted by the node (consensus and policy, including P2MR, SHRINCS and P-521 checks) without broadcasting (testmempoolaccept).',
+    inputSchema: { hex: z.array(HEX).min(1).max(25).describe('Raw transactions, parents first') }, annotations: { readOnlyHint: true },
+  }, wrap(async ({ hex }) => rpc('testmempoolaccept', hex)));
+
+  server.registerTool('validate_address', {
+    title: 'Validate address', description: 'Check an address with the node (validateaddress).', inputSchema: { address: z.string().max(120) }, annotations: { readOnlyHint: true },
+  }, wrap(async ({ address }) => rpc('validateaddress', address)));
+
+  server.registerTool('broadcast_transaction', {
+    title: 'Broadcast transaction', description: 'Broadcast a raw transaction to the network. Returns the txid.',
+    inputSchema: { hex: HEX }, annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  }, wrap(async ({ hex }) => {
+    const txid = (await api('/tx', { method: 'POST', body: hex })).trim();
+    return { txid, explorer: `https://mempool.shrincsnet.com/tx/${txid}` };
+  }));
+
+  // -- faucet --
+  server.registerTool('faucet_info', {
+    title: 'Faucet info', description: 'Faucet balance, limits and recent claims.', inputSchema: {}, annotations: ro,
+  }, wrap(async () => {
+    const j = await (await fetch(`${FAUCET}/api/info`)).json();
+    delete j.network;
+    return j;
+  }));
+
+  server.registerTool('faucet_claim', {
+    title: 'Claim from faucet',
+    description: 'Send test coins from the faucet to an address. This server solves the proof of work. Rate-limited per client IP (one claim per cooldown, daily cap); see faucet_info for limits.',
+    inputSchema: { address: ADDRESS, sats: z.number().int().min(10_000).max(100_000_000).default(10_000_000) },
+    annotations: { destructiveHint: false, openWorldHint: true },
+  }, wrap(async ({ address, sats }) => {
+    const { challenge, bits } = await (await fetch(`${FAUCET}/api/challenge`)).json();
+    let n = 0;
+    for (;; n++) {
+      const h = createHash('sha256').update(`${challenge}:${n}`).digest();
+      let z = 0; for (const byte of h) { if (byte === 0) { z += 8; continue; } z += Math.clz32(byte) - 24; break; }
+      if (z >= bits) break;
+      if (n % 50_000 === 0) await new Promise((r) => setImmediate(r));
+    }
+    const r = await fetch(`${FAUCET}/api/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': clientIp },
+      body: JSON.stringify({ address, sats, challenge, nonce: String(n) }) });
+    const j = await r.json();
+    if (!r.ok) throw new UserError(`faucet: ${j.error ?? r.status}`);
+    return { ...j, sats, address, explorer: `https://mempool.shrincsnet.com/tx/${j.txid}`, note: 'Confirms in the next block (about 150 s).' };
+  }));
+
+  // -- wallet --
+  server.registerTool('wallet_create', {
+    title: 'Create P2MR wallet',
+    description: `Generate a new P2MR wallet: one SHRINCS key and one P-521 key, giving a single tb1z address with a PQC leaf and an ECC leaf. kind "pqc": PQC leaf pk_mr(shrincs); "hybrid": pk_mr(hybrid(shrincs,p521)) needing both signatures. Returns the secrets: keep them and pass them to the other wallet_* tools. They are not stored on this server. ${TREE_DEPTH + 1} stateful SHRINCS signatures (counters 0–${TREE_DEPTH}), then stateless only.`,
+    inputSchema: { kind: z.enum(['pqc', 'hybrid']).default('pqc') }, annotations: { readOnlyHint: true, openWorldHint: false },
+  }, wrap(async ({ kind }) => {
+    const secrets = wasm.newSecrets(kind, TREE_DEPTH, webcrypto.getRandomValues(new Uint8Array(48)), webcrypto.getRandomValues(new Uint8Array(64)));
+    const core = openWallet(secrets);
+    try { return { secrets, ...walletInfo(core, secrets), next_shrincs_counter: 0, faucet: `https://faucet.shrincsnet.com/?address=${core.address()}` }; } finally { core.free(); }
+  }));
+
+  server.registerTool('wallet_status', {
+    title: 'Wallet status', description: 'Address, balance, UTXOs and transaction history of a wallet.',
+    inputSchema: { secrets: SECRETS }, annotations: ro,
+  }, wrap(async ({ secrets }) => {
+    const core = openWallet(secrets);
+    try {
+      const tip = await syncWallet(core);
+      return { ...walletInfo(core, secrets), tip, balance_sats: core.balance(), utxos: core.utxos(), transactions: core.transactions() };
+    } finally { core.free(); }
+  }));
+
+  server.registerTool('wallet_send', {
+    title: 'Send from wallet',
+    description: `Build, sign, verify against the node's spend rules and (by default) broadcast a payment from the wallet.
+leaf "pqc" signs with SHRINCS (hybrid wallets also add P-521); "ecc" signs with P-521 only (small, cheap, not quantum-resistant, invalid after the Tripwire trips).
+SHRINCS: without shrincs_counter the signature is stateless (5,777 bytes, always safe). With shrincs_counter = N, inputs use counters N, N+1, … (548–1,563 bytes). Reusing a counter exposes the key: only pass a counter you have never used for this wallet, and continue from next_shrincs_counter in the result.`,
+    inputSchema: {
+      secrets: SECRETS,
+      to: ADDRESS,
+      amount_sats: z.number().int().min(330).optional().describe('Amount to send; omit with send_all'),
+      send_all: z.boolean().default(false).describe('Send the whole balance, less the fee'),
+      fee_rate: z.number().min(1).max(10_000).optional().describe('sat/vB; default: the explorer\'s half-hour estimate'),
+      leaf: z.enum(['pqc', 'ecc']).default('pqc'),
+      shrincs_counter: z.number().int().min(0).max(TREE_DEPTH).optional().describe('First unused stateful SHRINCS counter (pqc only); omit for stateless'),
+      broadcast: z.boolean().default(true).describe('false: return the signed transaction without broadcasting'),
+    },
+    annotations: { destructiveHint: true, openWorldHint: true },
+  }, wrap(async ({ secrets, to, amount_sats, send_all, fee_rate, leaf, shrincs_counter, broadcast }) => {
+    if (!send_all && amount_sats == null) throw new UserError('give amount_sats or send_all');
+    if (!wasm.WalletCore.isValidAddress(to)) throw new UserError('not a valid signet address');
+    if (leaf === 'ecc' && shrincs_counter != null) throw new UserError('shrincs_counter only applies to leaf "pqc"');
+    const core = openWallet(secrets);
+    try {
+      await syncWallet(core);
+      fee_rate ??= Math.max(1, (await apiJson('/fees/recommended')).halfHourFee ?? 1);
+      const counter = leaf === 'pqc' && shrincs_counter != null ? BigInt(shrincs_counter) : undefined;
+      const built = core.build(to, BigInt(send_all ? 0 : amount_sats), send_all, fee_rate, leaf, counter);
+      const reserved = counter == null ? [] : Array.from({ length: built.inputs }, (_, i) => counter + BigInt(i)).filter((c) => c <= BigInt(TREE_DEPTH));
+      const signed = core.sign(built.psbt, leaf, BigUint64Array.from(reserved), webcrypto.getRandomValues(new Uint8Array(32)));
+      const used = signed.counters_used.map(Number);
+      const result = {
+        txid: signed.txid, amount_sats: send_all ? built.amount : amount_sats, fee_sats: signed.fee, fee_rate_sat_vb: Number(signed.fee_rate.toFixed(2)),
+        vsize: signed.vsize, inputs: built.inputs, leaf, signatures: signed.signatures,
+        shrincs_counters_used: used,
+        next_shrincs_counter: leaf === 'pqc' && counter != null ? (used.length ? Math.max(...used) + 1 : shrincs_counter) : shrincs_counter ?? null,
+        broadcast,
+      };
+      if (leaf === 'pqc' && counter != null && used.length < built.inputs) result.note = 'Stateful counters ran out; the remaining inputs were signed statelessly.';
+      if (broadcast) {
+        await api('/tx', { method: 'POST', body: signed.tx_hex });
+        result.explorer = `https://mempool.shrincsnet.com/tx/${signed.txid}`;
+      } else {
+        result.hex = signed.tx_hex;
+        const [check] = await rpc('testmempoolaccept', [signed.tx_hex]);
+        result.node_check = check.allowed ? { allowed: true } : { allowed: false, reject_reason: check['reject-reason'], details: check['reject-details'] };
+        if (used.length) result.warning = 'Counters in shrincs_counters_used are now spent even though this transaction was not broadcast. Never reuse them.';
+      }
+      return result;
+    } finally { core.free(); }
+  }));
+
+  server.registerTool('wallet_export_backup', {
+    title: 'Export web wallet backup',
+    description: 'Encrypt wallet secrets into a backup file (JSON) that https://wallet.shrincsnet.com can restore. A restored wallet signs PQC statelessly.',
+    inputSchema: { secrets: SECRETS, passphrase: z.string().min(10) }, annotations: { readOnlyHint: true, openWorldHint: false },
+  }, wrap(async ({ secrets, passphrase }) => {
+    const core = openWallet(secrets);
+    try {
+      const k = core.keyInfo();
+      const salt = webcrypto.getRandomValues(new Uint8Array(16)), iv = webcrypto.getRandomValues(new Uint8Array(12));
+      const ct = new Uint8Array(await webcrypto.subtle.encrypt({ name: 'AES-GCM', iv }, await aesKey(passphrase, salt, 600_000), new TextEncoder().encode(JSON.stringify(secrets))));
+      return { format: BACKUP_FORMAT, version: 1, network: 'shrincsnet-signet', created: new Date().toISOString(), kind: secrets.kind,
+        structure: secrets.structure, address: k.address, descriptor: k.descriptor, shrincs_pubkey: k.shrincs_pubkey,
+        note: 'The SHRINCS signing state is deliberately not part of this file. A wallet restored from it signs statelessly.',
+        kdf: { name: 'PBKDF2', hash: 'SHA-256', iterations: 600_000, salt: b64(salt) }, cipher: { name: 'AES-GCM', iv: b64(iv) }, ciphertext: b64(ct) };
+    } finally { core.free(); }
+  }));
+
+  server.registerTool('wallet_import_backup', {
+    title: 'Import web wallet backup',
+    description: 'Decrypt a backup file from https://wallet.shrincsnet.com and return the wallet secrets. The SHRINCS state is unknown after a restore: sign statelessly (omit shrincs_counter).',
+    inputSchema: { backup: z.object({ format: z.literal(BACKUP_FORMAT), kdf: z.object({ salt: z.string(), iterations: z.number().int().min(1).max(10_000_000) }).passthrough(),
+      cipher: z.object({ iv: z.string() }).passthrough(), ciphertext: z.string() }).passthrough(), passphrase: z.string() },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  }, wrap(async ({ backup, passphrase }) => {
+    let secrets;
+    try {
+      const key = await aesKey(passphrase, Buffer.from(backup.kdf.salt, 'base64'), backup.kdf.iterations);
+      secrets = JSON.parse(new TextDecoder().decode(await webcrypto.subtle.decrypt({ name: 'AES-GCM', iv: Buffer.from(backup.cipher.iv, 'base64') }, key, Buffer.from(backup.ciphertext, 'base64'))));
+    } catch { throw new UserError('wrong passphrase, or the backup is damaged'); }
+    const core = openWallet(secrets);
+    try { return { secrets, ...walletInfo(core, secrets), next_shrincs_counter: null, note: 'Restored: sign statelessly (omit shrincs_counter).' }; } finally { core.free(); }
+  }));
+
+  // -- resources --
+  server.registerResource('llms-full', 'shrincsnet://docs/llms-full.txt', {
+    title: 'SHRINCSnet documentation', description: 'Consensus rules, endpoints, APIs, node setup and wallets.', mimeType: 'text/markdown',
+  }, async (uri) => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: LLMS_FULL }] }));
+
+  server.registerResource('network', 'shrincsnet://network', {
+    title: 'Network parameters', description: 'Static network parameters, endpoints and repositories.', mimeType: 'application/json',
+  }, async (uri) => ({ contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(NETWORK, null, 2) }] }));
+
+  // -- prompts --
+  server.registerPrompt('p2mr_walkthrough', {
+    title: 'Try a P2MR spend', description: 'Create a wallet, fund it, and spend through both leaves.',
+  }, () => ({ messages: [{ role: 'user', content: { type: 'text', text:
+    'Using the shrincsnet tools: create a P2MR wallet, claim 0.001 sBTC from the faucet to it, wait for it to confirm (blocks every ~150 s; poll wallet_status), then send 20,000 sats back to the same address through the PQC leaf with shrincs_counter 0, and once that confirms send 10,000 sats through the ECC leaf. Report each txid, signature size and fee.' } }] }));
+
+  return server;
+}
+
+// ---- HTTP ------------------------------------------------------------------------------------
+
+const LANDING = `SHRINCSnet MCP server ${VERSION}
+
+Endpoint: https://mcp.shrincsnet.com/mcp  (MCP Streamable HTTP, no auth)
+
+Claude Code:  claude mcp add --transport http shrincsnet https://mcp.shrincsnet.com/mcp
+Other clients: add a remote/HTTP MCP server with the URL above.
+
+Docs for LLMs: https://shrincsnet.com/llms.txt
+Network: https://shrincsnet.com
+`;
+
+function readBody(req, limit = 1 << 20) {
+  return new Promise((resolve, reject) => {
+    let size = 0; const chunks = [];
+    req.on('data', (c) => { size += c.length; if (size > limit) { reject(new Error('too large')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+const httpServer = http.createServer(async (req, res) => {
+  const path = req.url.split('?')[0];
+  if (path === '/' && req.method === 'GET') { res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end(LANDING); }
+  if (path === '/healthz') { res.writeHead(200); return res.end('ok'); }
+  if (path !== '/mcp') { res.writeHead(404); return res.end('not found'); }
+  if (req.method !== 'POST') {
+    res.writeHead(405, { Allow: 'POST', 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32000, message: 'Method not allowed: this server is stateless, use POST.' }, id: null }));
+  }
+  let body;
+  try { body = JSON.parse(await readBody(req)); } catch {
+    res.writeHead(400, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32700, message: 'Parse error' }, id: null }));
+  }
+  const clientIp = String(req.headers['x-real-ip'] ?? req.socket.remoteAddress);
+  const server = buildServer(clientIp);
+  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+  res.on('close', () => { transport.close(); server.close(); });
+  try {
+    await server.connect(transport);
+    await transport.handleRequest(req, res, body);
+  } catch (e) {
+    console.error('request failed:', e);
+    if (!res.headersSent) { res.writeHead(500, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ jsonrpc: '2.0', error: { code: -32603, message: 'Internal error' }, id: null })); }
+  }
+});
+
+httpServer.listen(PORT, HOST, () => console.log(`shrincsnet-mcp ${VERSION} on http://${HOST}:${PORT}/mcp`));

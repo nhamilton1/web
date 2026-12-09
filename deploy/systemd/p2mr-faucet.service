@@ -1,0 +1,22 @@
+[Unit]
+Description=P2MR signet faucet (port 8081)
+After=bitcoind.service network-online.target
+Wants=bitcoind.service
+
+[Service]
+EnvironmentFile=/etc/p2mr-faucet/faucet.env
+ExecStart=/usr/bin/python3 -I /opt/p2mr-faucet/faucet.py
+User=faucet
+Group=faucet
+Restart=always
+RestartSec=5
+ProtectSystem=strict
+ReadWritePaths=/var/lib/p2mr-faucet
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+NoNewPrivileges=true
+MemoryMax=150M
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,16 @@
+[Unit]
+Description=mempool explorer backend (P2MR signet)
+After=network.target mariadb.service bitcoind.service electrs.service
+Wants=mariadb.service
+
+[Service]
+User=mempool
+Group=mempool
+WorkingDirectory=/opt/mempool/backend
+Environment=MEMPOOL_CONFIG_FILE=/etc/mempool/mempool-config.json
+ExecStart=/usr/local/bin/node --max-old-space-size=1024 dist/index.js
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

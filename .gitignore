@@ -5,3 +5,10 @@
 .cookie
 *.bak*
 wallets/
+node_modules/
+target/
+pkg/
+__pycache__/
+*.sqlite
+*.log
+faucet.env

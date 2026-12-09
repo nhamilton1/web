@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SHRINCSNET Wallet - Bitcoin Post-Quantum Signet Test Network</title>
+<meta name="description" content="A browser wallet for SHRINCSnet: receive to and spend from P2MR addresses with SHRINCS and P-521 signatures. Keys stay in your browser.">
+<meta name="theme-color" content="#121110">
+<link rel="icon" type="image/svg+xml" href="/signet-logo.svg">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="SHRINCSNET">
+<meta property="og:url" content="https://wallet.shrincsnet.com/">
+<meta property="og:title" content="SHRINCSNET Wallet - Bitcoin Post-Quantum Signet Test Network">
+<meta property="og:description" content="Receive to and spend from P2MR addresses with SHRINCS and P-521 signatures, in your browser.">
+<meta property="og:image" content="https://shrincsnet.com/og-card.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://shrincsnet.com/og-card.png">
+<link rel="stylesheet" href="/wallet.css">
+<link rel="modulepreload" href="/pkg/wallet_core.js">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="name" href="https://shrincsnet.com"><img src="/signet-logo.svg" alt="">SHRINCSnet <span class="sub-name">Wallet</span></a>
+    <nav>
+      <a href="https://shrincsnet.com">Home</a>
+      <a href="https://mempool.shrincsnet.com">Explorer</a>
+      <a href="https://faucet.shrincsnet.com">Faucet</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <noscript><p class="msg error">This wallet needs JavaScript and WebAssembly.</p></noscript>
+
+  <!-- no wallet yet -->
+  <div class="view" id="view-start" hidden>
+    <div class="intro">
+      <h1>Wallet</h1>
+      <p>A P2MR wallet for this signet. It holds one SHRINCS key and one P-521 key, and receives to a single
+        <code>tb1z</code> address whose script tree has a post-quantum leaf and a P-521 leaf.
+        Keys are generated and kept in this browser, encrypted with your passphrase. Nothing secret leaves the page.</p>
+      <p class="warn">Test coins only. The SHRINCS and P-521 code is unreviewed.</p>
+    </div>
+
+    <section>
+      <h2>Create a wallet</h2>
+      <form id="create-form" class="form">
+        <fieldset class="choice">
+          <label><input type="radio" name="kind" value="pqc" checked>
+            <span><b>SHRINCS + P-521</b><small>PQC leaf <code>pk_mr(shrincs)</code>, ECC leaf <code>pk_mr(p521)</code></small></span></label>
+          <label><input type="radio" name="kind" value="hybrid">
+            <span><b>Hybrid + P-521</b><small>PQC leaf <code>pk_mr(hybrid(shrincs,p521))</code> needs both signatures; ECC leaf <code>pk_mr(p521)</code></small></span></label>
+        </fieldset>
+        <label class="field">Passphrase<input id="create-pass" type="password" autocomplete="new-password" minlength="10" required></label>
+        <label class="field">Repeat passphrase<input id="create-pass2" type="password" autocomplete="new-password" required></label>
+        <p class="hint">The passphrase encrypts the keys in this browser and in backup files. It cannot be recovered.</p>
+        <p class="msg" id="create-msg" hidden></p>
+        <button type="submit" class="primary">Create wallet</button>
+      </form>
+    </section>
+
+    <section>
+      <h2>Restore from a backup</h2>
+      <form id="restore-form" class="form">
+        <label class="field">Backup file<input id="restore-file" type="file" accept="application/json,.json" required></label>
+        <label class="field">Passphrase<input id="restore-pass" type="password" autocomplete="current-password" required></label>
+        <p class="hint">A restored wallet signs its PQC leaf statelessly (5,777-byte SHRINCS signatures): a backup cannot
+          know which one-time keys were used after it was made, and reusing one would expose the key.</p>
+        <p class="msg" id="restore-msg" hidden></p>
+        <button type="submit">Restore wallet</button>
+      </form>
+    </section>
+  </div>
+
+  <!-- locked -->
+  <div class="view" id="view-unlock" hidden>
+    <div class="intro">
+      <h1>Unlock wallet</h1>
+      <p class="m" id="unlock-address"></p>
+    </div>
+    <section>
+      <form id="unlock-form" class="form">
+        <label class="field">Passphrase<input id="unlock-pass" type="password" autocomplete="current-password" required autofocus></label>
+        <p class="msg" id="unlock-msg" hidden></p>
+        <button type="submit" class="primary">Unlock</button>
+      </form>
+    </section>
+  </div>
+
+  <!-- unlocked -->
+  <div class="view" id="view-wallet" hidden>
+    <p class="msg warn-box" id="backup-nag" hidden>Your wallet exists only in this browser.
+      <button type="button" id="backup-nag-btn" class="link">Download an encrypted backup now.</button></p>
+
+    <div class="intro">
+      <div class="bal-row">
+        <div>
+          <div class="label">Balance</div>
+          <div class="balance"><span id="balance">–</span> <span class="unit">sBTC</span></div>
+          <div class="d" id="balance-detail"></div>
+        </div>
+        <div class="actions">
+          <button type="button" id="refresh">Refresh</button>
+          <button type="button" id="lock">Lock</button>
+        </div>
+      </div>
+      <div class="stat"><div id="sync-status">–</div></div>
+    </div>
+
+    <section>
+      <h2>Receive</h2>
+      <div class="addr-box">
+        <span class="m" id="address"></span>
+        <button type="button" id="copy">Copy</button>
+      </div>
+      <p class="d"><span id="kind-label"></span> · <a id="address-link" target="_blank" rel="noopener">view in explorer</a> ·
+        <a id="faucet-link" target="_blank" rel="noopener">get coins from the faucet</a></p>
+    </section>
+
+    <section>
+      <h2>Send</h2>
+      <form id="send-form" class="form" autocomplete="off">
+        <label class="field">To<input name="to" type="text" spellcheck="false" placeholder="tb1…" required></label>
+        <div class="row">
+          <label class="field">Amount (sats)<input id="amount" name="amount" type="number" min="330" step="1" inputmode="numeric"></label>
+          <label class="check"><input type="checkbox" name="drain"> Send everything</label>
+        </div>
+        <div class="row">
+          <label class="field">Fee rate (sat/vB)<input id="fee" name="fee" type="number" min="1" step="0.1" required></label>
+          <p class="hint" id="fee-hint"></p>
+        </div>
+        <fieldset class="choice">
+          <legend>Spend through</legend>
+          <label><input type="radio" name="leaf" value="pqc" checked>
+            <span><b>PQC leaf</b><small>SHRINCS signature, quantum-resistant</small></span></label>
+          <label><input type="radio" name="leaf" value="ecc" id="ecc-option">
+            <span><b>ECC leaf</b><small>P-521 signature: small and cheap, not quantum-resistant</small></span></label>
+        </fieldset>
+        <p class="msg error" id="ecc-tripped" hidden>The Tripwire is tripped: P-521 leaves can no longer be spent.</p>
+        <p class="msg" id="send-msg" hidden></p>
+        <button type="submit" class="primary">Review</button>
+      </form>
+
+      <div id="review" hidden>
+        <table class="kv"><tbody id="review-body"></tbody></table>
+        <p class="msg" id="review-msg" hidden></p>
+        <div class="actions">
+          <button type="button" id="confirm-send" class="primary">Sign and broadcast</button>
+          <button type="button" id="cancel-send">Back</button>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>SHRINCS state</h2>
+      <p class="state-line" id="state"></p>
+      <p id="state-note"></p>
+      <p class="d">Each stateful SHRINCS signature uses a one-time key, recorded as used in this browser before signing.
+        Two signatures from the same one-time key would expose the key, so the wallet never signs statefully
+        with a key it cannot account for.</p>
+    </section>
+
+
+    <section>
+      <h2>Backup and keys</h2>
+      <p>The backup file holds your keys encrypted with your passphrase. It does not hold the SHRINCS state, so a
+        restored wallet signs statelessly.</p>
+      <div class="actions">
+        <button type="button" id="backup">Download backup</button>
+        <button type="button" id="delete" class="danger">Remove from this browser</button>
+      </div>
+      <details>
+        <summary>Descriptor</summary>
+        <pre id="descriptor"></pre>
+      </details>
+    </section>
+
+    <section>
+      <h2>History</h2>
+      <table class="history"><colgroup><col><col class="w-when"><col class="w-amt"></colgroup><tbody id="history"></tbody></table>
+      <p class="d" id="history-empty" hidden>No transactions yet.</p>
+    </section>
+  </div>
+
+  <footer>
+    Built on <a href="https://github.com/shrincsnet/bdk-dev/tree/feat/p2mr">bdk-dev feat/p2mr</a> and
+    <a href="https://github.com/shrincsnet/rust-miniscript-dev/tree/p2mr">rust-miniscript-dev p2mr</a>, compiled to WebAssembly.
+  </footer>
+</main>
+</body>
+</html>

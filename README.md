@@ -1,0 +1,121 @@
+# SHRINCSnet: web services
+
+Source for the services behind [shrincsnet.com](https://shrincsnet.com), a custom Bitcoin
+signet running a prototype soft fork: Pay-to-Merkle-Root outputs (witness v2) with SHRINCS
+and P-521 Schnorr signature checks, plus a Tripwire that disables the ECC leaf version once
+P-521 is broken.
+
+> Test coins only. The consensus code and the SHRINCS / P-521 code have not been reviewed.
+
+![Homepage](docs/screenshots/homepage.png)
+
+## Services
+
+| Service | URL | Source |
+|---|---|---|
+| Homepage | https://shrincsnet.com | [`site/`](site) |
+| Web wallet | https://wallet.shrincsnet.com | [`wallet/`](wallet) |
+| Faucet | https://faucet.shrincsnet.com | [`faucet/`](faucet) |
+| MCP server for agents | https://mcp.shrincsnet.com | [`mcp/`](mcp) |
+| Explorer + REST API | https://mempool.shrincsnet.com | [portlandhodl/mempool](https://github.com/portlandhodl/mempool/tree/26-12-08-p2mr-shrincs-p521) |
+| Electrum | `ssl://electrs.shrincsnet.com:50002` | upstream [electrs](https://github.com/romanz/electrs) 0.12.1 |
+| Seed node (P2P) | `shrincsnet.com:38333` | [shrincsnet/bitcoin-dev](https://github.com/shrincsnet/bitcoin-dev/tree/26-12-08-p2mr-shrincs-p521) |
+
+Related libraries: [shrincsnet/bdk-dev](https://github.com/shrincsnet/bdk-dev/tree/feat/p2mr)
+and [shrincsnet/rust-miniscript-dev](https://github.com/shrincsnet/rust-miniscript-dev/tree/p2mr).
+
+<table>
+  <tr>
+    <td><img src="docs/screenshots/wallet.png" alt="Web wallet"></td>
+    <td><img src="docs/screenshots/faucet.png" alt="Faucet"></td>
+  </tr>
+  <tr>
+    <td align="center">Web wallet</td>
+    <td align="center">Faucet</td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/explorer.png" alt="Explorer"></td>
+    <td align="center"><img src="docs/screenshots/homepage-mobile.png" alt="Homepage on mobile" width="220"></td>
+  </tr>
+  <tr>
+    <td align="center">Explorer</td>
+    <td align="center">Homepage on mobile</td>
+  </tr>
+</table>
+
+## Layout
+
+```
+site/      static homepage, llms.txt / llms-full.txt for agents
+wallet/    browser wallet: core/ (Rust -> WASM) and web/ (static UI, keys stay in the browser)
+mcp/       MCP server (Node) exposing chain, faucet and stateless wallet tools
+faucet/    dependency-free Python faucet with hashcash proof of work and rate limits
+feed/      polls bitcoind and writes the "recent P2MR transactions" JSON for the homepage
+signer/    cron-driven block signer/miner (one block per ~150 s)
+release/   builds portable bitcoind release archives and publishes them to /downloads
+deploy/    nginx, systemd units, sanitized node/electrs config, faucet env template
+```
+
+## Network parameters
+
+```ini
+signet=1
+[signet]
+signetchallenge=512103e315631984f5d5cbe7e95fe0cf05e9807e90a951c63fa4c01935e59286fb612551ae
+signetblocktime=150
+testactivationheight=p2mr@1
+addnode=shrincsnet.com:38333
+```
+
+## Building
+
+**Wallet core (WASM).** Used by both `wallet/web` and `mcp`. Output goes to `pkg/`, which is not committed.
+
+```sh
+cd wallet/core
+cargo build --release --target wasm32-unknown-unknown
+wasm-bindgen --target web --out-dir ../web/pkg \
+  --out-name wallet_core target/wasm32-unknown-unknown/release/shrincsnet_wallet_core.wasm
+cp -r ../web/pkg ../../mcp/pkg   # the MCP server loads the same build with initSync
+```
+
+**MCP server.**
+
+```sh
+cd mcp && npm ci
+LLMS_FULL=../site/llms-full.txt RPC_PASS=... node server.mjs   # listens on 127.0.0.1:8090
+```
+
+**Faucet.** Copy `deploy/config/faucet.env.example` to `/etc/p2mr-faucet/faucet.env`, fill in
+`RPC_PASSWORD` and `HMAC_SECRET` (`openssl rand -hex 32`), then start `p2mr-faucet.service`.
+
+**Release binaries.** `release/build.sh` builds `bitcoind` and friends for x86_64/aarch64 Linux and
+Win64 with Bitcoin Core's depends system. `release/publish.py` copies them into the web root and
+rewrites the Downloads section of the homepage.
+
+## Deployment
+
+Everything runs on one small Ubuntu host behind nginx with a wildcard Let's Encrypt certificate:
+
+| Path in repo | Installed to |
+|---|---|
+| `site/` | `/var/www/shrincsnet` |
+| `wallet/web/` + `pkg/` | `/var/www/shrincsnet-wallet` |
+| `mcp/` | `/opt/shrincsnet-mcp` |
+| `faucet/` | `/opt/p2mr-faucet` |
+| `feed/` | `/opt/p2mr-feed` |
+| `signer/p2mr-signet-sign` | `/usr/local/bin` (cron: `/etc/cron.d/p2mr-signet-signer`) |
+| `deploy/nginx/` | `/etc/nginx/sites-available`, `/etc/nginx/snippets` |
+| `deploy/systemd/` | `/etc/systemd/system` |
+
+## Secrets
+
+No credentials are in this repository. The services read them at runtime:
+
+- **bitcoind RPC**: `rpcauth=` lines are removed from `deploy/config/bitcoin.conf`. Generate your
+  own with `share/rpcauth/rpcauth.py` from the bitcoin source tree.
+- **electrs**: the `auth` line is removed from `deploy/config/electrs.toml`.
+- **MCP server and feed**: RPC password via systemd `LoadCredential=rpcpass:...`.
+- **Faucet**: `RPC_PASSWORD` and `HMAC_SECRET` from `/etc/p2mr-faucet/faucet.env` (template only here).
+- **Block signer**: the signing key lives in bitcoind's `signer` wallet and never leaves the node.
+- **mempool backend config** is not included; see the mempool repo's `mempool-config.sample.json`.

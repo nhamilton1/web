@@ -1,0 +1,26 @@
+[Unit]
+Description=SHRINCSnet MCP server (mcp.shrincsnet.com)
+After=network.target bitcoind.service mempool-backend.service
+Wants=bitcoind.service
+
+[Service]
+ExecStart=/usr/local/bin/node /opt/shrincsnet-mcp/server.mjs
+WorkingDirectory=/opt/shrincsnet-mcp
+Environment=PORT=8090 HOST=127.0.0.1 NODE_ENV=production
+LoadCredential=rpcpass:/etc/mempool/rpcpass
+DynamicUser=yes
+Restart=always
+RestartSec=5
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P2MR Signet Faucet</title>
+<style>
+  :root {
+    --bg: #0e1116; --panel: #161b22; --line: #262d37; --text: #e6e9ee; --muted: #8b95a3;
+    --accent: #6ee7b7; --accent-ink: #052e22; --warn: #fca5a5; --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.55 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 48px 20px 64px; }
+  header { margin-bottom: 28px; }
+  .tag { display: inline-block; font: 600 11px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--accent);
+         border: 1px solid #2f5a4b; padding: 6px 8px; border-radius: 4px; margin-bottom: 14px; }
+  h1 { font-size: 34px; line-height: 1.15; margin: 0 0 10px; letter-spacing: -.02em; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 14px; font-weight: 600; }
+  p.lede { color: var(--muted); margin: 0; max-width: 620px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 22px; margin-bottom: 18px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  input[type=text] { width: 100%; padding: 12px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg);
+         color: var(--text); font: 14px var(--mono); outline: none; }
+  input[type=text]:focus { border-color: var(--accent); }
+  .amounts { display: flex; gap: 8px; flex-wrap: wrap; margin: 16px 0 18px; }
+  .amounts button { flex: 1 1 90px; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg);
+         color: var(--text); font: 600 14px var(--mono); cursor: pointer; }
+  .amounts button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+  .go { width: 100%; padding: 13px; border: 0; border-radius: 8px; background: var(--accent); color: var(--accent-ink);
+        font-weight: 700; font-size: 15px; cursor: pointer; }
+  .go:disabled { opacity: .55; cursor: progress; }
+  #status { margin-top: 14px; font-size: 14px; min-height: 22px; word-break: break-all; }
+  #status.err { color: var(--warn); }
+  #status.ok { color: var(--accent); }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px; background: var(--line); border-radius: 10px;
+           overflow: hidden; border: 1px solid var(--line); margin-bottom: 18px; }
+  .stat { background: var(--panel); padding: 16px; }
+  .stat b { display: block; font: 600 20px var(--mono); }
+  .stat span { font-size: 12px; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  td { padding: 8px 4px; border-top: 1px solid var(--line); font-family: var(--mono); }
+  td.r { text-align: right; } td.m { color: var(--muted); }
+  pre { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 14px; overflow-x: auto;
+        font: 12.5px/1.6 var(--mono); margin: 0; position: relative; }
+  .copy { float: right; font-size: 12px; background: none; border: 1px solid var(--line); color: var(--muted); border-radius: 6px;
+          padding: 4px 8px; cursor: pointer; }
+  ul { margin: 0; padding-left: 18px; color: var(--muted); } li { margin: 4px 0; }
+  code { font-family: var(--mono); font-size: 13px; color: var(--text); }
+  footer { color: var(--muted); font-size: 12px; text-align: center; margin-top: 28px; }
+  @media (max-width: 640px) { .stats { grid-template-columns: repeat(2, 1fr); } h1 { font-size: 28px; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="tag">Custom signet · P2MR · SHRINCS · P-521</div>
+    <h1>P2MR Signet Faucet</h1>
+    <p class="lede">Free test coins for the post-quantum Pay-to-Merkle-Root signet. These coins have no value. Paste any address on this
+      network — including a <code>tb1z…</code> P2MR address — and pick an amount.</p>
+  </header>
+
+  <div class="stats">
+    <div class="stat"><b id="s-height">—</b><span>block height</span></div>
+    <div class="stat"><b id="s-bal">—</b><span>faucet balance (sBTC)</span></div>
+    <div class="stat"><b id="s-peers">—</b><span>node peers</span></div>
+    <div class="stat"><b id="s-day">—</b><span>payouts, last 24h</span></div>
+  </div>
+
+  <section>
+    <h2>Request coins</h2>
+    <form id="f" autocomplete="off">
+      <label for="addr">Signet address</label>
+      <input id="addr" type="text" placeholder="tb1q… / tb1p… / tb1z…" spellcheck="false" required>
+      <div class="amounts" id="amts"></div>
+      <button class="go" id="go" type="submit">Send coins</button>
+      <div id="status" role="status" aria-live="polite"></div>
+    </form>
+  </section>
+
+  <section>
+    <h2>Recent payouts</h2>
+    <table><tbody id="recent"><tr><td class="m">Loading…</td></tr></tbody></table>
+  </section>
+
+  <section>
+    <h2>Join the network <button class="copy" id="copy" type="button">Copy</button></h2>
+    <pre id="conf">Loading…</pre>
+    <p class="lede" style="margin-top:12px;font-size:13px">Needs a <code>bitcoind</code> built from the P2MR / SHRINCS / P-521 branch.
+      Every node must use exactly these consensus settings.</p>
+  </section>
+
+  <section>
+    <h2>Limits</h2>
+    <ul id="limits"></ul>
+  </section>
+
+  <footer>Your browser solves a short proof-of-work puzzle with each request to keep bots away. Blocks every ~150&nbsp;s.</footer>
+</main>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const fmt = sats => (sats / 1e8).toLocaleString(undefined, {maximumFractionDigits: 8});
+let chosen = null;
+
+// --- compact SHA-256 (ASCII input) returning first two 32-bit words ---
+const K = new Uint32Array([0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,
+0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,
+0x06ca6351,0x14292967,0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,
+0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,
+0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2]);
+const W = new Uint32Array(64);
+function sha256head(str) {
+  const n = str.length, blocks = ((n + 9 + 63) >> 6), buf = new Uint8Array(blocks * 64);
+  for (let i = 0; i < n; i++) buf[i] = str.charCodeAt(i);
+  buf[n] = 0x80;
+  const bits = n * 8, end = buf.length;
+  buf[end-4] = bits >>> 24; buf[end-3] = bits >>> 16; buf[end-2] = bits >>> 8; buf[end-1] = bits;
+  let h0=0x6a09e667,h1=0xbb67ae85,h2=0x3c6ef372,h3=0xa54ff53a,h4=0x510e527f,h5=0x9b05688c,h6=0x1f83d9ab,h7=0x5be0cd19;
+  for (let off = 0; off < end; off += 64) {
+    for (let i = 0; i < 16; i++) { const j = off + i*4; W[i] = (buf[j]<<24)|(buf[j+1]<<16)|(buf[j+2]<<8)|buf[j+3]; }
+    for (let i = 16; i < 64; i++) {
+      const a = W[i-15], b = W[i-2];
+      const s0 = ((a>>>7)|(a<<25)) ^ ((a>>>18)|(a<<14)) ^ (a>>>3);
+      const s1 = ((b>>>17)|(b<<15)) ^ ((b>>>19)|(b<<13)) ^ (b>>>10);
+      W[i] = (W[i-16] + s0 + W[i-7] + s1) | 0;
+    }
+    let a=h0,b=h1,c=h2,d=h3,e=h4,f=h5,g=h6,h=h7;
+    for (let i = 0; i < 64; i++) {
+      const S1 = ((e>>>6)|(e<<26)) ^ ((e>>>11)|(e<<21)) ^ ((e>>>25)|(e<<7));
+      const t1 = (h + S1 + ((e & f) ^ (~e & g)) + K[i] + W[i]) | 0;
+      const S0 = ((a>>>2)|(a<<30)) ^ ((a>>>13)|(a<<19)) ^ ((a>>>22)|(a<<10));
+      const t2 = (S0 + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+      h=g; g=f; f=e; e=(d+t1)|0; d=c; c=b; b=a; a=(t1+t2)|0;
+    }
+    h0=(h0+a)|0; h1=(h1+b)|0; h2=(h2+c)|0; h3=(h3+d)|0; h4=(h4+e)|0; h5=(h5+f)|0; h6=(h6+g)|0; h7=(h7+h)|0;
+  }
+  return [h0 >>> 0, h1 >>> 0];
+}
+function meets([w0, w1], bits) {
+  if (bits <= 32) return bits === 0 || (w0 >>> (32 - bits)) === 0;
+  return w0 === 0 && (bits >= 64 ? w1 === 0 : (w1 >>> (64 - bits)) === 0);
+}
+function solve(challenge, bits, onProgress) {
+  return new Promise(resolve => {
+    let nonce = 0;
+    const step = () => {
+      const stop = nonce + 20000;
+      for (; nonce < stop; nonce++) {
+        if (meets(sha256head(challenge + ":" + nonce), bits)) return resolve(String(nonce));
+      }
+      onProgress(nonce);
+      setTimeout(step, 0);
+    };
+    step();
+  });
+}
+
+function setStatus(msg, cls = "") { const s = $("status"); s.textContent = msg; s.className = cls; }
+
+async function loadInfo(first) {
+  try {
+    const r = await fetch("/api/info"); const i = await r.json();
+    if (!r.ok) throw new Error(i.error || "unavailable");
+    $("s-height").textContent = i.height.toLocaleString();
+    $("s-bal").textContent = fmt(i.balance_sats);
+    $("s-peers").textContent = i.peers;
+    $("s-day").textContent = i.claims_24h;
+    const tb = $("recent"); tb.replaceChildren();
+    if (!i.recent.length) tb.innerHTML = '<tr><td class="m">No payouts yet — be the first.</td></tr>';
+    for (const p of i.recent) {
+      const tr = document.createElement("tr");
+      const ago = Math.max(0, Math.round((Date.now()/1000 - p.ts) / 60));
+      for (const [txt, cls] of [[p.address, ""], [p.txid.slice(0, 16) + "…", "m"], [fmt(p.sats) + " sBTC", "r"], [ago + " min ago", "r m"]]) {
+        const td = document.createElement("td"); td.textContent = txt; td.className = cls; tr.append(td);
+      }
+      tb.append(tr);
+    }
+    if (first) {
+      const L = i.limits, N = i.network;
+      const presets = [...new Set([L.default_sats / 10, L.default_sats, L.max_sats / 2, L.max_sats].map(Math.round))]
+        .filter(v => v >= L.min_sats && v <= L.max_sats);
+      for (const v of presets) {
+        const b = document.createElement("button"); b.type = "button"; b.textContent = fmt(v);
+        b.onclick = () => { chosen = v; for (const x of $("amts").children) x.setAttribute("aria-pressed", x === b); };
+        $("amts").append(b);
+        if (v === L.default_sats) b.click();
+      }
+      if (chosen === null) $("amts").firstChild.click();
+      $("conf").textContent =
+`signet=1
+[signet]
+signetchallenge=${N.signetchallenge}
+signetblocktime=${N.signetblocktime}
+testactivationheight=${N.p2mr_activation}
+addnode=${N.seed_node}`;
+      $("limits").innerHTML = "";
+      for (const t of [`Up to ${fmt(L.max_sats)} sBTC per request`,
+                       `One request every ${Math.round(L.cooldown_secs/60)} minutes per IP and per address`,
+                       `At most ${fmt(L.daily_cap_sats)} sBTC per IP per 24 hours`,
+                       `Running ${i.version}`]) {
+        const li = document.createElement("li"); li.textContent = t; $("limits").append(li);
+      }
+    }
+  } catch (e) { if (first) setStatus("Faucet node is unavailable right now.", "err"); }
+}
+
+$("copy").onclick = async () => {
+  try { await navigator.clipboard.writeText($("conf").textContent); $("copy").textContent = "Copied"; } catch { $("copy").textContent = "Select & copy"; }
+  setTimeout(() => $("copy").textContent = "Copy", 1500);
+};
+
+$("f").onsubmit = async ev => {
+  ev.preventDefault();
+  const address = $("addr").value.trim();
+  if (!address) return;
+  $("go").disabled = true;
+  try {
+    setStatus("Getting a puzzle…");
+    const c = await (await fetch("/api/challenge")).json();
+    const t0 = performance.now();
+    const nonce = await solve(c.challenge, c.bits, n => setStatus(`Solving proof of work… ${n.toLocaleString()} hashes`));
+    setStatus(`Solved in ${((performance.now() - t0)/1000).toFixed(1)} s. Sending…`);
+    const r = await fetch("/api/claim", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({address, sats: chosen, challenge: c.challenge, nonce})});
+    const out = await r.json();
+    if (!r.ok) throw new Error(out.error || "request failed");
+    setStatus(`Sent ${fmt(chosen)} sBTC · txid ${out.txid}`, "ok");
+    loadInfo(false);
+  } catch (e) { setStatus(e.message, "err"); }
+  finally { $("go").disabled = false; }
+};
+
+// Prefill from a link such as https://faucet.shrincsnet.com/?address=tb1z...
+{ const a = new URLSearchParams(location.search).get("address");
+  if (a && /^tb1[02-9ac-hj-np-z]{8,90}$/i.test(a)) document.getElementById("addr").value = a; }
+
+loadInfo(true);
+setInterval(() => loadInfo(false), 20000);
+</script>
+</body>
+</html>
