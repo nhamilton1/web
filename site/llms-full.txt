@@ -153,17 +153,17 @@ contrib/p2mr/demo.py --cli="build/bin/bitcoin-cli -signet"
 
 ### Prebuilt binaries
 
-`bitcoind`, `bitcoin-cli`, `bitcoin-tx`, `bitcoin-util`, `bitcoin-wallet` and `bitcoin`, built with the depends system from commit 1a04e67. There is no GUI. The builds are neither reproducible nor signed: check the hash against SHA256SUMS. Each archive includes a `bitcoin.conf` for this network.
+`bitcoind`, `bitcoin-cli`, `bitcoin-tx`, `bitcoin-util`, `bitcoin-wallet` and `bitcoin`, built with the depends system from commit d8b7845. There is no GUI. The builds are neither reproducible nor signed: check the hash against SHA256SUMS. Each archive includes a `bitcoin.conf` for this network.
 
-- Linux x86_64 (glibc 2.38+): https://shrincsnet.com/downloads/shrincsnet-bitcoin-1a04e67-x86_64-linux-gnu.tar.gz
-- Linux aarch64 (glibc 2.38+): https://shrincsnet.com/downloads/shrincsnet-bitcoin-1a04e67-aarch64-linux-gnu.tar.gz
-- Windows x86_64: https://shrincsnet.com/downloads/shrincsnet-bitcoin-1a04e67-win64.zip
+- Linux x86_64 (glibc 2.38+): https://shrincsnet.com/downloads/shrincsnet-bitcoin-d8b7845-x86_64-linux-gnu.tar.gz
+- Linux aarch64 (glibc 2.38+): https://shrincsnet.com/downloads/shrincsnet-bitcoin-d8b7845-aarch64-linux-gnu.tar.gz
+- Windows x86_64: https://shrincsnet.com/downloads/shrincsnet-bitcoin-d8b7845-win64.zip
 - Hashes: https://shrincsnet.com/downloads/SHA256SUMS
 
 ```
 sha256sum -c --ignore-missing SHA256SUMS
-tar xzf shrincsnet-bitcoin-1a04e67-x86_64-linux-gnu.tar.gz
-cd shrincsnet-bitcoin-1a04e67-x86_64-linux-gnu
+tar xzf shrincsnet-bitcoin-d8b7845-x86_64-linux-gnu.tar.gz
+cd shrincsnet-bitcoin-d8b7845-x86_64-linux-gnu
 bin/bitcoind -conf="$PWD/bitcoin.conf" -daemon
 ```
 
