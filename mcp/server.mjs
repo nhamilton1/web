@@ -23,9 +23,12 @@ const RPC_USER = process.env.RPC_USER ?? 'explorer';
 const RPC_PASS = process.env.CREDENTIALS_DIRECTORY
   ? readFileSync(`${process.env.CREDENTIALS_DIRECTORY}/rpcpass`, 'utf8').trim()
   : process.env.RPC_PASS ?? '';
-const FAUCET_TOKEN = process.env.CREDENTIALS_DIRECTORY
-  ? readFileSync(`${process.env.CREDENTIALS_DIRECTORY}/mcptoken`, 'utf8').trim()
-  : process.env.FAUCET_TOKEN ?? '';
+const FAUCET_TOKEN = (() => {
+  if (process.env.CREDENTIALS_DIRECTORY) {
+    try { return readFileSync(`${process.env.CREDENTIALS_DIRECTORY}/mcptoken`, 'utf8').trim(); } catch {}
+  }
+  return process.env.FAUCET_TOKEN ?? '';
+})();
 const LLMS_FULL = readFileSync(process.env.LLMS_FULL ?? `${HERE}llms-full.txt`, 'utf8');
 const VERSION = '1.0.0';
 const TREE_DEPTH = 64;
@@ -340,12 +343,13 @@ Read the resource shrincsnet://docs/llms-full.txt for the consensus rules and AP
     inputSchema: { address: ADDRESS, sats: z.number().int().min(10_000).max(100_000_000).default(10_000_000) },
     annotations: { destructiveHint: false, openWorldHint: true },
   }, wrap(async ({ address, sats }) => {
+    if (!FAUCET_TOKEN) throw new UserError('faucet: MCP claims are not enabled on this host');
     const r = await fetch(`${FAUCET}/api/claim`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'X-Forwarded-For': clientIp,
-        ...(FAUCET_TOKEN ? { 'X-Faucet-Token': FAUCET_TOKEN } : {}),
+        'X-Faucet-Token': FAUCET_TOKEN,
       },
       body: JSON.stringify({ address, sats }),
       signal: AbortSignal.timeout(90_000),

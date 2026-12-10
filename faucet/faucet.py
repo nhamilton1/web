@@ -166,12 +166,15 @@ def claim(ip, address, sats, challenge, nonce, trusted=False):
             txid = rpc("sendtoaddress", address, f"{sats / 1e8:.8f}", "faucet")
     except RPCError:
         # Node explicitly rejected the send: release the reservation.
-        # Non-RPCError timeouts keep the row because the tx may have been sent.
         with db_lock:
             conn = db()
             conn.execute("DELETE FROM claims WHERE rowid=?", (rowid,))
             conn.commit()
             conn.close()
+        raise
+    except Exception as e:
+        # Non-RPCError (e.g. timeout): keep the row because the tx may have been sent.
+        print(f"claim rowid={rowid} ip={ip} left pending (txid=NULL) after {type(e).__name__}: {e}", flush=True)
         raise
 
     with db_lock:
