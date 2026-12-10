@@ -46,6 +46,7 @@ const NETWORK = {
     explorer: 'https://mempool.shrincsnet.com',
     rest_api: 'https://mempool.shrincsnet.com/api',
     electrum: 'ssl://electrs.shrincsnet.com:50002',
+    electrum_wss: 'wss://shrincsnet.com/electrum-websocket',
     p2p_seed: 'shrincsnet.com:38333',
     faucet: 'https://faucet.shrincsnet.com',
     web_wallet: 'https://wallet.shrincsnet.com',
@@ -450,7 +451,7 @@ SHRINCS: without shrincs_counter the signature is stateless (5,777 bytes, always
   server.registerTool('wallet_import_backup', {
     title: 'Import web wallet backup',
     description: 'Decrypt a backup file from https://wallet.shrincsnet.com and return the wallet secrets. The SHRINCS state is unknown after a restore: sign statelessly (omit shrincs_counter).',
-    inputSchema: { backup: z.object({ format: z.literal(BACKUP_FORMAT), kdf: z.object({ salt: z.string(), iterations: z.number().int().min(1).max(10_000_000) }).passthrough(),
+    inputSchema: { backup: z.object({ format: z.literal(BACKUP_FORMAT), kdf: z.object({ salt: z.string(), iterations: z.number().int().min(1).max(1_000_000) }).passthrough(),
       cipher: z.object({ iv: z.string() }).passthrough(), ciphertext: z.string() }).passthrough(), passphrase: z.string() },
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, wrap(async ({ backup, passphrase }) => {

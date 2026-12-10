@@ -19,6 +19,7 @@ P-521 is broken.
 | MCP server for agents | https://mcp.shrincsnet.com | [`mcp/`](mcp) |
 | Explorer + REST API | https://mempool.shrincsnet.com | [shrincsnet/mempool](https://github.com/shrincsnet/mempool/tree/26-12-08-p2mr-shrincs-p521) |
 | Electrum | `ssl://electrs.shrincsnet.com:50002` | upstream [electrs](https://github.com/romanz/electrs) 0.12.1 |
+| Electrum over WebSocket | `wss://shrincsnet.com/electrum-websocket` | same electrs, bridged by [websocat](https://github.com/vi/websocat) 1.14.2 (`deploy/systemd/electrs-ws.service`) |
 | Seed node (P2P) | `shrincsnet.com:38333` | [shrincsnet/bitcoin-dev](https://github.com/shrincsnet/bitcoin-dev/tree/26-12-08-p2mr-shrincs-p521) |
 
 Related libraries: [shrincsnet/bdk-dev](https://github.com/shrincsnet/bdk-dev/tree/feat/p2mr)
@@ -106,8 +107,20 @@ Everything runs on one small Ubuntu host behind nginx with a wildcard Let's Encr
 | `faucet/` | `/opt/p2mr-faucet` |
 | `feed/` | `/opt/p2mr-feed` |
 | `signer/p2mr-signet-sign` | `/usr/local/bin` (cron: `/etc/cron.d/p2mr-signet-signer`) |
-| `deploy/nginx/` | `/etc/nginx/sites-available`, `/etc/nginx/snippets` |
+| `deploy/nginx/shrincsnet.conf` | `/etc/nginx/sites-available/mempool` (the one enabled site) |
+| `deploy/nginx/shrincsnet-tls.conf` | `/etc/nginx/snippets` |
+| `deploy/nginx/streams-shrincsnet.conf` | `/etc/nginx/streams-shrincsnet.conf` (Electrum TLS on :50002, included from `nginx.conf`) |
 | `deploy/systemd/` | `/etc/systemd/system` |
+| `deploy/bin/bcli` | `/usr/local/bin` |
+| `deploy/bin/electrs-watchdog` | `/usr/local/sbin` (run each minute by `electrs-watchdog.timer`) |
+| `deploy/config/nftables-shrincs.conf` | `/etc/nftables-shrincs.conf` (loaded by `shrincs-nftables.service`) |
+
+The WebSocket bridge needs `websocat` at `/usr/local/bin/websocat`: the
+`websocat.aarch64-unknown-linux-musl` asset of [v1.14.2](https://github.com/vi/websocat/releases/tag/v1.14.2),
+sha256 `cdd6b0bee24c81c537cb9ef257b433625355e0bbe002235f8df1e70acbd2c1dd`.
+
+`electrs-watchdog` force-restarts electrs when it stops answering Electrum requests or falls more
+than 5 blocks behind the node. electrs 0.12.1 has hung here with its main loop blocked, ignoring SIGTERM.
 
 ## Secrets
 

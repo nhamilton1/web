@@ -1,0 +1,14 @@
+[Unit]
+Description=SHRINCSnet per-IP TCP rate/connection limits (isolated nftables table)
+After=network-pre.target ufw.service
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStartPre=/usr/sbin/nft add table inet shrincs_edge
+ExecStart=/usr/sbin/nft -f /etc/nftables-shrincs.conf
+ExecStop=/usr/sbin/nft delete table inet shrincs_edge
+
+[Install]
+WantedBy=multi-user.target
