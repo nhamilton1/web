@@ -1,0 +1,8 @@
+[Unit]
+Description=Restart electrs if it stops answering or indexing
+After=electrs.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/electrs-watchdog
+TimeoutStartSec=120
